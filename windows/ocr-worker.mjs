@@ -6,7 +6,7 @@ import * as E from './ai-engine.mjs';
 
 import * as R from './ai-registry.mjs';
 import { fileURLToPath } from 'node:url';
-const SERVER = fileURLToPath(new URL('./pp-ocr-server.mjs', import.meta.url));
+const SERVER = (process.env.LI_TEST === '1' && process.env.LI_OCR_SERVER) || fileURLToPath(new URL('./pp-ocr-server.mjs', import.meta.url)); // the override exists only for the automatic tests
 const PROMPT = 'Extract all the text from this page as Markdown. Keep headings and tables.';
 const post = (m) => parentPort.postMessage(m);
 const why = (e) => String((e && e.message) || e || 'error').slice(0, 300);
@@ -18,50 +18,64 @@ const needMB = () => { try { const m = cur(), d = R.llamaDir ? R.llamaDir(worker
 const have = () => (isPP() || E.hasLlama(workerData.cache)) && R.have(workerData.cache, cur());
 const keepLast = (s) => { if (s) last = Object.assign(s.stats(), { state: 'stopped', name: s.mname }); };
 
-// PaddleOCR: our own small reader process (ONNX Runtime inside Electron's node), under the same CPU limit as the other engines
-async function startPP(m) {
+// Stopping while a reader is still loading must cancel the loading (download, program start) and must NOT start it again.
+// epoch counts stops; startCtl is the cancel handle of the load in progress.
+let epoch = 0, startCtl = null;
+const cancelled = () => { const e = new Error('stopped'); e.cancelled = true; return e; };
+const gone = (ctl) => { if (ctl.stopped) throw cancelled(); };
+async function startPP(m, ctl) {
   const prog = (n) => post({ kind: 'prog', text: n + '%' });
   const base = Object.assign({ cache: workerData.cache }, R.ppBase());
-  if (!R.have(workerData.cache, base)) await E.fetchModel(base, { pct: prog });
+  if (!R.have(workerData.cache, base)) await E.fetchModel(base, { pct: prog }, ctl);
+  gone(ctl);
   if (!R.have(workerData.cache, m)) throw new Error('model files not found');
   if (!E.memOk(700)) throw new Error('not enough free memory right now (700 MB needed)');
   const spec = path.join(m.dir, 'ppocr-spec.json');
   fs.writeFileSync(spec, JSON.stringify(R.ppSpec(workerData.cache, m, E.threads())));
   loading = true;
   try {
-    const s = await E.startServer(process.execPath, [SERVER, '--spec', spec], () => { if (srv === s) srv = null; }, { runner: workerData.runner || '', env: { ELECTRON_RUN_AS_NODE: '1' }, engine: 'PaddleOCR · ONNX Runtime', name: m.name, kind: 'ocr', cap: () => R.capOf(workerData.cache), idleMs: () => R.idleMsOf(workerData.cache), onIdle: (x) => { keepLast(x); if (srv === x) srv = null; } });
+    let s = null; // declared first: the exit callback can run before startServer returns (a stop during loading)
+    s = await E.startServer(process.execPath, [SERVER, '--spec', spec], () => { if (srv === s) srv = null; }, { ctl, runner: workerData.runner || '', env: { ELECTRON_RUN_AS_NODE: '1' }, engine: 'PaddleOCR · ONNX Runtime', name: m.name, kind: 'ocr', cap: () => R.capOf(workerData.cache), idleMs: () => R.idleMsOf(workerData.cache), onIdle: (x) => { keepLast(x); if (srv === x) srv = null; } });
+    if (ctl.stopped) { try { s.kill(); } catch (e) {} throw cancelled(); }
     s.mname = m.name; s.pp = true; srv = s; return s;
   } finally { loading = false; }
 }
-let gen = 0;
 async function start() {
-  const g = gen, s0 = await start0();
-  if (g !== gen) { // the person changed the reader while this one was starting: drop it and start the chosen one
-    try { s0.kill(); } catch (e) {} if (srv === s0) srv = null; return start();
-  }
-  return s0;
-}
-async function start0() {
   if (srv) return srv;
-  if (isPP()) return startPP(cur());
+  const ctl = startCtl = {};
+  try { return await (isPP() ? startPP(cur(), ctl) : startBig(ctl)); }
+  finally { if (startCtl === ctl) startCtl = null; }
+}
+async function startBig(ctl) {
   if (!E.ramOk(3.5)) throw new Error('not enough memory for the local AI model');
   const m = cur(), prog = (n) => post({ kind: 'prog', text: n + '%' });
-  const exe = await E.ensureLlama(workerData.cache, prog);
+  const exe = await E.ensureLlama(workerData.cache, prog, ctl); gone(ctl);
   if (!R.have(workerData.cache, m)) {
     if (!m.files) throw new Error('model file not found');
-    await E.fetchModel(m, { pct: prog });
+    await E.fetchModel(m, { pct: prog }, ctl);
   }
+  gone(ctl);
   if (!E.memOk(1800)) throw new Error('not enough free memory right now (1800 MB needed)');
   const args = ['-m', m.model, '-t', String(E.threads()), '-c', '8192', '--image-max-tokens', '2048']; if (m.mm) args.push('--mmproj', m.mm);
   loading = true;
   try {
-    const s = await E.startServer(exe, args, () => { if (srv === s) srv = null; }, { runner: workerData.runner || '', name: m.name, kind: 'ocr', cap: () => R.capOf(workerData.cache), idleMs: () => R.idleMsOf(workerData.cache), onIdle: (x) => { keepLast(x); if (srv === x) srv = null; } });
+    let s = null; // declared first: the exit callback can run before startServer returns (a stop during loading)
+    s = await E.startServer(exe, args, () => { if (srv === s) srv = null; }, { ctl, runner: workerData.runner || '', name: m.name, kind: 'ocr', cap: () => R.capOf(workerData.cache), idleMs: () => R.idleMsOf(workerData.cache), onIdle: (x) => { keepLast(x); if (srv === x) srv = null; } });
+    if (ctl.stopped) { try { s.kill(); } catch (e) {} throw cancelled(); }
     s.mname = m.name; srv = s; return s;
   } finally { loading = false; }
 }
+// stop everything now: cancel a load in progress, then close the running reader
+function stopAll() {
+  epoch++;
+  const c = startCtl; startCtl = null;
+  if (c) { c.stopped = true; c.cancelled = true; try { if (c.abort) c.abort(); } catch (e) {} try { if (c.kill) c.kill(); } catch (e) {} }
+  const s = srv; srv = null; if (s) { keepLast(s); s.kill(); }
+  starting = null; // a request that comes after the stop starts a fresh load (it waits for the cancelled one to finish closing)
+  return lastStart;
+}
 async function page(dataUrl, lang, rows) {
-  if (!starting) starting = start().finally(() => { starting = null; });
-  const s = await starting || srv;
+  const s = await begin();
   if (s.pp) {
     const png = Buffer.from(String(dataUrl).replace(/^data:[^,]*,/, ''), 'base64');
     const j = await s.work(async () => { const r = await fetch('http://127.0.0.1:' + s.port + '/ocr?lang=' + encodeURIComponent(lang || 'auto'), { method: 'POST', headers: { 'Content-Type': 'image/png' }, body: png }); if (!r.ok) throw new Error('reader http ' + r.status + ' ' + (await r.text()).slice(0, 120)); return r.json(); });
@@ -75,11 +89,21 @@ async function page(dataUrl, lang, rows) {
   return ((j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content) || '').trim();
 }
 const statsNow = () => (srv ? Object.assign(srv.stats(), { name: srv.mname }) : (loading || starting) ? { state: 'loading' } : (last || { state: 'stopped' }));
+// one load at a time; a new load waits until a cancelled earlier one has finished closing
+let lastStart = Promise.resolve();
+function begin() {
+  if (srv) return Promise.resolve(srv);
+  if (!starting) { const p = lastStart.catch(() => {}).then(() => start()); starting = p; lastStart = p; const clr = () => { if (starting === p) starting = null; }; p.then(clr, clr); }
+  return starting;
+}
 let chain = Promise.resolve();
+const fail = (m, e) => post({ kind: 'err', id: m.id, text: e && e.cancelled ? 'stopped' : why(e) });
+// work queued before a stop is dropped; work queued after it runs normally
+const queue = (m, fn, okFn) => { const ep = epoch; chain = chain.then(() => { if (ep !== epoch) throw cancelled(); return fn(); }).then(okFn, (e) => fail(m, e)); };
 parentPort.on('message', (m) => {
   if (m.kind === 'status') return post({ kind: 'status', id: m.id, needMB: needMB(), have: have(), ram: E.ramOk(isPP() ? 1.5 : 3.5), win: process.platform === 'win32' });
   if (m.kind === 'ctl') { if (m.ctl === 'pause' && srv) srv.pause(); else if (m.ctl === 'resume' && srv) srv.resume(); else if (m.ctl === 'unload') { if (srv && srv.busy) return post({ kind: 'ctl', id: m.id, busy: true }); const s = srv; srv = null; if (s) { keepLast(s); s.kill(); } } return post({ kind: 'ctl', id: m.id, stats: statsNow() }); }
-  if (m.kind === 'stop') { gen++; const s = srv; srv = null; if (s) { keepLast(s); s.kill(); } return post({ kind: 'stopped', id: m.id }); }
-  if (m.kind === 'prep') { chain = chain.then(() => (starting = starting || start().finally(() => { starting = null; }))).then(() => post({ kind: 'ok', id: m.id }), (e) => post({ kind: 'err', id: m.id, text: why(e) })); return; }
-  if (m.kind === 'page') { chain = chain.then(() => page(m.image, m.lang, !!m.rows)).then((t) => post({ kind: 'ok', id: m.id, text: t }), (e) => post({ kind: 'err', id: m.id, text: why(e) })); }
+  if (m.kind === 'stop') { const w = stopAll(); Promise.resolve(w).catch(() => {}).then(() => post({ kind: 'stopped', id: m.id })); return; }
+  if (m.kind === 'prep') return queue(m, () => begin(), () => post({ kind: 'ok', id: m.id }));
+  if (m.kind === 'page') queue(m, () => page(m.image, m.lang, !!m.rows), (t) => post({ kind: 'ok', id: m.id, text: t }));
 });

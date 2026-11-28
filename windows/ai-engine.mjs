@@ -9,34 +9,51 @@ import { spawn, spawnSync, execFile } from 'node:child_process';
 
 export const LLAMA_URL = 'https://github.com/ggml-org/llama.cpp/releases/download/b12532/llama-b12532-bin-win-cpu-x64.zip';
 
+const sleepMs = (ms) => { try { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); } catch (e) {} };
+// Rename that survives a brief lock (antivirus, indexer) on Windows; falls back to copy + delete; otherwise a clear error (never an uncaught crash).
+export function renameSafe(from, to) {
+  let err = null;
+  for (let i = 0; i < 4; i++) {
+    try { fs.renameSync(from, to); return; } catch (e) { err = e; if (!['EPERM', 'EBUSY', 'EACCES', 'EEXIST', 'ENOTEMPTY'].includes(e.code)) break; sleepMs(60 * (i + 1)); }
+  }
+  try { fs.copyFileSync(from, to); try { fs.rmSync(from, { force: true }); } catch (e) {} return; }
+  catch (e) { const x = new Error('could not save the file "' + path.basename(to) + '" (' + ((err && err.code) || e.code || 'error') + '). A program may be holding it; close it and try again'); x.code = (err && err.code) || e.code; throw x; }
+}
+// ctl: { stopped, abort() }. abort() works from the very start of the request (name lookup, connection, TLS), not only after the answer begins.
 export function download(url, dest, onPct, hops = 0, ctl = null) {
   return new Promise((resolve, reject) => {
+    if (ctl && ctl.stopped) return reject(new Error('paused'));
     if (hops > 6) return reject(new Error('too many redirects'));
     const part = dest + '.part'; let have = 0; try { have = fs.statSync(part).size; } catch (e) {}
-    const req = https.get(url, { headers: have ? { Range: 'bytes=' + have + '-', 'User-Agent': 'LivingIdeas' } : { 'User-Agent': 'LivingIdeas' } }, (r) => {
-      if ([301, 302, 303, 307, 308].includes(r.statusCode) && r.headers.location) { r.resume(); return resolve(download(new URL(r.headers.location, url).href, dest, onPct, hops + 1, ctl)); }
-      if (r.statusCode === 416) { try { fs.renameSync(part, dest); } catch (e) {} return resolve(dest); }
-      if (r.statusCode !== 200 && r.statusCode !== 206) { r.resume(); return reject(new Error('download http ' + r.statusCode)); }
+    let req = null, resp = null, out = null, over = false;
+    const fail = (e) => { if (over) return; over = true; reject(e); }, fin = (v) => { if (over) return; over = true; resolve(v); };
+    if (ctl) ctl.abort = () => { ctl.stopped = true; try { if (req) req.destroy(); } catch (e) {} try { if (resp) resp.destroy(); } catch (e) {} try { if (out) out.end(); } catch (e) {} fail(new Error('paused')); };
+    req = https.get(url, { headers: have ? { Range: 'bytes=' + have + '-', 'User-Agent': 'LivingIdeas' } : { 'User-Agent': 'LivingIdeas' } }, (r) => {
+      resp = r;
+      if (ctl && ctl.stopped) { r.destroy(); return fail(new Error('paused')); }
+      if ([301, 302, 303, 307, 308].includes(r.statusCode) && r.headers.location) { r.resume(); over = true; return resolve(download(new URL(r.headers.location, url).href, dest, onPct, hops + 1, ctl)); }
+      if (r.statusCode === 416) { r.resume(); try { renameSafe(part, dest); } catch (e) { return fail(e); } return fin(dest); }
+      if (r.statusCode !== 200 && r.statusCode !== 206) { r.resume(); return fail(new Error('download http ' + r.statusCode)); }
       const total = (r.statusCode === 206 ? have : 0) + Number(r.headers['content-length'] || 0); let got = r.statusCode === 206 ? have : 0, last = 0;
-      const out = fs.createWriteStream(part, { flags: r.statusCode === 206 ? 'a' : 'w' });
+      out = fs.createWriteStream(part, { flags: r.statusCode === 206 ? 'a' : 'w' });
       r.on('data', (c) => { got += c.length; const now = Date.now(); if (onPct && now - last > 1500 && total) { last = now; onPct(Math.round(got * 100 / total)); } });
-      if (ctl) ctl.abort = () => { ctl.stopped = true; try { r.destroy(); } catch (e) {} try { out.end(); } catch (e) {} reject(new Error('paused')); };
-      r.pipe(out); out.on('finish', () => { if (ctl && ctl.stopped) return; if (total && got < total) return reject(new Error('download cut off')); fs.renameSync(part, dest); resolve(dest); });
-      r.on('error', (e) => { if (!(ctl && ctl.stopped)) reject(e); }); out.on('error', reject);
+      r.pipe(out);
+      out.on('finish', () => { if (ctl && ctl.stopped) return; if (total && got < total) return fail(new Error('download cut off')); try { renameSafe(part, dest); } catch (e) { return fail(e); } fin(dest); });
+      r.on('error', (e) => { if (!(ctl && ctl.stopped)) fail(e); }); out.on('error', (e) => fail(e));
     });
-    if (ctl && ctl.stopped) { req.destroy(); return reject(new Error('paused')); }
-    req.on('error', (e) => { if (!(ctl && ctl.stopped)) reject(e); }); req.setTimeout(60000, () => req.destroy(new Error('download timed out')));
+    req.on('error', (e) => { if (!(ctl && ctl.stopped)) fail(e); });
+    req.setTimeout(60000, () => req.destroy(new Error('download timed out')));
   });
 }
 export function freePort() { return new Promise((res, rej) => { const s = net.createServer(); s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => res(p)); }); s.on('error', rej); }); }
 function findExe(d) { for (const f of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, f.name); if (f.isDirectory()) { const r = findExe(p); if (r) return r; } else if (f.name === 'llama-server.exe') return p; } return null; }
 export function llamaDir(cache) { const d = path.join(cache, 'hymt'); fs.mkdirSync(d, { recursive: true }); return d; }
 export function hasLlama(cache) { try { return !!findExe(path.join(llamaDir(cache), 'bin')); } catch (e) { return false; } }
-export async function ensureLlama(cache, onPct) {
-  if (process.platform !== 'win32') throw new Error('local AI is only available on Windows');
+export async function ensureLlama(cache, onPct, ctl) {
+  if (process.platform !== 'win32' && process.env.LI_TEST !== '1') throw new Error('local AI is only available on Windows'); // LI_TEST: automatic tests with a stand-in program
   const dir = llamaDir(cache); let exe = null; try { exe = findExe(path.join(dir, 'bin')); } catch (e) {}
   if (exe) return exe;
-  const zip = await download(LLAMA_URL, path.join(dir, 'llama.zip'), onPct);
+  const zip = await download(LLAMA_URL, path.join(dir, 'llama.zip'), onPct, 0, ctl || null);
   fs.rmSync(path.join(dir, 'bin'), { recursive: true, force: true }); fs.mkdirSync(path.join(dir, 'bin'), { recursive: true });
   let r = spawnSync('tar', ['-xf', zip, '-C', path.join(dir, 'bin')], { windowsHide: true });
   if (r.status !== 0) r = spawnSync('powershell', ['-NoProfile', '-Command', 'Expand-Archive -LiteralPath "' + zip + '" -DestinationPath "' + path.join(dir, 'bin') + '" -Force'], { windowsHide: true });
@@ -58,6 +75,7 @@ export async function fetchModel(m, cb, ctl) {
   cb = cb || {}; const dir = llamaDir(m.cache), files = m.files, sz = (f) => f.bytes || f.est || 1, total = files.reduce((a, f) => a + sz(f), 0); let done = 0;
   for (const f of files) {
     const dest = path.join(dir, f.name);
+    if (ctl && ctl.stopped) throw new Error('paused');
     if (!fileOk(dest, f.bytes)) {
       await download(f.url, dest, (p) => { if (cb.pct) cb.pct(Math.round((done + sz(f) * p / 100) * 100 / total)); }, 0, ctl);
       if (f.sha256) { if (cb.phase) cb.phase('verifying'); if (!shaOk(await sha256(dest), f.sha256)) { try { fs.rmSync(dest, { force: true }); } catch (e) {} throw new Error('file check failed (damaged download)'); } }
@@ -111,7 +129,9 @@ export async function startServer(exe, args, onDead, opt = {}) {
   let dead = false; proc.on('exit', () => { dead = true; srv.st.state = 'stopped'; clearInterval(srv.timer); if (onDead) onDead(); });
   process.on('exit', () => { try { proc.kill(); } catch (e) {} });
   const t0 = Date.now();
+  if (opt.ctl) opt.ctl.kill = () => { opt.ctl.cancelled = true; try { proc.kill(); } catch (e) {} };
   for (;;) {
+    if (opt.ctl && opt.ctl.cancelled) { try { srv.kill(); } catch (e) {} const x = new Error('cancelled'); x.cancelled = true; throw x; }
     if (dead) throw new Error('AI engine stopped while starting (this PC may be too old for it)');
     if (Date.now() - t0 > 180000) { try { proc.kill(); } catch (e) {} throw new Error('AI engine took too long to start'); }
     try { const r = await fetch('http://127.0.0.1:' + port + '/health'); if (r.ok) break; } catch (e) {}

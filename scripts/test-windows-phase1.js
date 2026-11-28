@@ -39,8 +39,8 @@ const W = path.join(__dirname, '..'); const fail = [], ck = (n, c, x) => { conso
   ck('main: pref:set stores the new format marker', /p\[k\] = !!v; p\.v = 2;/.test(ms));
   // ===== 3. what the worker and registry actually do with those two flags
   const wk = fs.readFileSync(W + '/windows/translator-worker.mjs', 'utf8');
-  ck('worker: local AI only when hq is on', /const local = !!m\.hq;/.test(wk) && /viaAi\(text, src, tgt, m\.acc\)/.test(wk));
-  ck('worker: Fast path = Bergamot then Marian', /if \(!local\) \{ try \{ r = await viaBergamot/.test(wk) && /if \(!local && \(r == null/.test(wk));
+  ck('worker: local AI only when hq is on', /if \(m\.hq\) \{/.test(wk) && /viaAi\(text, src, tgt, m\.acc, id\)/.test(wk));
+  ck('worker: Fast path = Bergamot then Marian', /\} else \{[\s\S]*?r = await viaBergamot\(text, src, tgt, id\)/.test(wk) && /r = await marian\(text, src, tgt, id\)/.test(wk));
   ck('worker: internet only when the online flag is set', /if \(m\.online && process\.env\.LI_SMOKE !== '1'\)/.test(wk));
   const reg = await import(W + '/windows/ai-registry.mjs'); const cache = fs.mkdtempSync(os.tmpdir() + '/reg-');
   const base = reg.resolve(cache, 'translate'), acc = reg.resolveId(cache, reg.ACC_ID);

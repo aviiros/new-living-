@@ -14,12 +14,15 @@ let ort = null; const getOrt = () => ort || (ort = require('onnxruntime-node'));
 const { PNG } = require('pngjs'), YAML = require('yaml');
 
 const sess = new Map();
+// Models are read only when a page first needs them (Arabic or Latin), not at start-up: less memory and a faster start.
+// A model file that is missing gives a clear error for that page instead of a crash; a failed load is not remembered, so it can work after the file is restored.
 async function session(file) {
-  if (!sess.has(file)) sess.set(file, getOrt().InferenceSession.create(file, { executionProviders: ['cpu'], intraOpNumThreads: spec.threads || 2, interOpNumThreads: 1, graphOptimizationLevel: 'all', logSeverityLevel: 3 }));
+  if (!file || !fs.existsSync(file)) { const e = new Error('model file not found: ' + String(file || '').split(/[\\/]/).pop()); e.missing = true; throw e; }
+  if (!sess.has(file)) { const p = getOrt().InferenceSession.create(file, { executionProviders: ['cpu'], intraOpNumThreads: spec.threads || 2, interOpNumThreads: 1, graphOptimizationLevel: 'all', logSeverityLevel: 3 }); sess.set(file, p); p.catch(() => { if (sess.get(file) === p) sess.delete(file); }); }
   return sess.get(file);
 }
 const ymls = new Map();
-function conf(file) { if (!ymls.has(file)) ymls.set(file, YAML.parse(fs.readFileSync(file, 'utf8'))); return ymls.get(file); }
+function conf(file) { if (!ymls.has(file)) { if (!file || !fs.existsSync(file)) { const e = new Error('model settings file not found: ' + String(file || '').split(/[\\/]/).pop()); e.missing = true; throw e; } ymls.set(file, YAML.parse(fs.readFileSync(file, 'utf8'))); } return ymls.get(file); }
 function chars(file) { const k = 'c:' + file; if (!ymls.has(k)) { const d = (conf(file).PostProcess || {}).character_dict || []; ymls.set(k, [''].concat(d.map(String), [' '])); } return ymls.get(k); }
 
 function decodePng(buf) {
@@ -39,16 +42,17 @@ const readPage = (png, lang) => reader(decodePng(png), lang, spec);
 let chain = Promise.resolve(), loaded = false;
 const srv = http.createServer((req, res) => {
   if (req.url.startsWith('/health')) { res.writeHead(loaded ? 200 : 503); return res.end(loaded ? 'ok' : 'loading'); }
+  if (req.url.startsWith('/loaded')) { res.writeHead(200, { 'Content-Type': 'application/json' }); return res.end(JSON.stringify([...sess.keys()].map((f) => f.split(/[\\/]/).pop()))); }
   if (req.method === 'POST' && req.url.startsWith('/ocr')) {
     const u = new URL(req.url, 'http://x'), lang = u.searchParams.get('lang') || 'auto', parts = [];
     req.on('data', (d) => parts.push(d));
     req.on('end', () => {
-      chain = chain.then(() => readPage(Buffer.concat(parts), lang)).then((r) => { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(r)); }, (e) => { res.writeHead(500); res.end(String((e && e.message) || e)); });
+      chain = chain.then(() => readPage(Buffer.concat(parts), lang)).then((r) => { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(r)); }, (e) => { res.writeHead(e && e.missing ? 424 : 500); res.end(String((e && e.message) || e)); });
     });
     return;
   }
   res.writeHead(404); res.end();
 });
 srv.listen(Number(arg('port')) || 0, '127.0.0.1');
-// load the models now so that the first page is not slow, and so that "ready" means ready
-(async () => { const P = [spec.pipelines.arabic, spec.pipelines.latin]; for (const p of P) { await session(p.det); await session(p.rec); conf(p.detYml); chars(p.recYml); } loaded = true; })().catch((e) => { console.error('load failed', e); process.exit(3); });
+// nothing is loaded here on purpose (lazy loading); the server is ready as soon as it listens
+loaded = true;

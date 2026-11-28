@@ -1,6 +1,7 @@
 const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('liDesk', {
   translate: (id, text, src, tgt, online, hq, acc) => ipcRenderer.send('tr:go', id, text, src, tgt, !!online, !!hq, !!acc),
+  cancelTranslate: (id) => ipcRenderer.send('tr:cancel', id),
   prefs: () => ipcRenderer.sendSync('pref:get'),
   setPref: (k, v) => ipcRenderer.send('pref:set', String(k), v),
   onTr: (cb) => ipcRenderer.on('tr:ev', (_e, m) => cb(m)),
