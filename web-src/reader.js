@@ -26,7 +26,7 @@
   var THEMES = { paper: ['#F8F1E0', '#26261f'], calm: ['#E8E0C9', '#35332a'], bold: ['#FFFFFF', '#000000'], quiet: ['#4B4F58', '#E8E6E0'], focus: ['#F3EFE4', '#1b1b1b'], night: ['#121E24', '#E8E0CC'] };
   function applyPrefs() {
     if (TPL) return; document.documentElement.style.zoom = (prefs.fs / 100); var st = document.getElementById('li-theme'); if (!st) { st = document.createElement('style'); st.id = 'li-theme'; document.head.appendChild(st); }
-    var t = THEMES[prefs.theme]; st.textContent = t ? 'html,body{background:' + t[0] + '!important;color:' + t[1] + '!important}body *:not(img):not(svg):not(video):not(canvas):not(.li-ui):not(.li-ui *){color:inherit!important;background-color:transparent!important;border-color:' + t[1] + '55!important}a{text-decoration:underline}' + (prefs.theme === 'bold' ? 'body{font-weight:700!important}' : '') : '';
+    var t = THEMES[prefs.theme]; st.textContent = t ? 'html,body{background:' + t[0] + '!important;color:' + t[1] + '!important}body *:not(img):not(svg):not(video):not(canvas):not(.li-ui):not(.li-ui *):not(#li-tr-ui):not(#li-tr-ui *){color:inherit!important;background-color:transparent!important;border-color:' + t[1] + '55!important}a{text-decoration:underline}' + (prefs.theme === 'bold' ? 'body{font-weight:700!important}' : '') : '';
   }
   // ---- generic annotations ----
   var COLORS = { y: '#F6D861', g: '#A8D582', b: '#8EC5F0', p: '#F2A6C0', v: '#C3A6E8' };

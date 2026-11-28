@@ -15,10 +15,14 @@
     // the choices live in the program (main process), so they survive closing it and are the same in every book
     pref: function (k) { try { var p = D.prefs && D.prefs(); return !!(p && p[k]); } catch (e) { return false; } },
     setPref: function (k, v) { try { D.setPref(k, !!v); } catch (e) {} },
-    translate: function (id, text, src, tgt) { D.translate(id, text, src, tgt, this.online(), this.hq(), false); },
+    // Two separate choices, kept apart: 'hq' = High Quality mode (local AI model HY-MT 2) and 'acc' = which model variant High Quality uses
+    // (off = Q4_K_M, the approved one; on = the larger Q8). Fast mode (hq off) uses the small local engines (Bergamot, then Marian).
+    translate: function (id, text, src, tgt) { D.translate(id, text, src, tgt, this.online(), this.hq(), this.acc()); },
     slow: function () { return !this.online(); },
-    hq: function () { return this.pref('acc'); },
-    setHQ: function (v) { this.setPref('acc', v); },
+    hq: function () { return this.pref('hq'); },
+    setHQ: function (v) { this.setPref('hq', v); },
+    acc: function () { return this.pref('acc'); },
+    setAcc: function (v) { this.setPref('acc', v); },
     online: function () { return this.pref('online'); },
     setOnline: function (v) { this.setPref('online', v); },
     printHtml: function (html, name) { D.printPdf(html, name); }

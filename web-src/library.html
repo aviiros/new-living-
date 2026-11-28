@@ -511,7 +511,7 @@ window.addEventListener('message',function(e){
   if(d.type==='ready'){post({liCmd:'init',annots:b.annots||[],pct:b.progress,prefs:{fs:S.settings.fs||100,theme:S.settings.rtheme||'original'},audio:b.audio&&Object.assign({rate:1},b.audio),auto:(window.__aqAuto===b.id),pdf:b.pdf});if(window.__aqAuto===b.id)window.__aqAuto=null;if(pending){var g=pending;pending=null;setTimeout(function(){post({liCmd:'goto',section:g.section,hlId:g.hlId,annot:g.annot})},700)}}
   else if(d.type==='save-file'){try{var m=/^data:([^;,]*)(;base64)?,(.*)$/.exec(d.data||'');var bin=atob(decodeURIComponent(m[3])),u8=new Uint8Array(bin.length);for(var i=0;i<bin.length;i++)u8[i]=bin.charCodeAt(i);var bl=new Blob([u8],{type:d.mime||m[1]||'application/octet-stream'});if(window.api.shareFile)window.api.shareFile(d.name,bl);toast(window.api.platform==='win32'?T('اختر مكان الحفظ','Choose where to save'):T('جاهز: اختر «حفظ» أو تطبيقاً للمشاركة','Ready: choose Save or an app to share'))}catch(err){toast(T('تعذر حفظ الملف','Could not save the file'))}}
   else if(d.type==='toc'){tocDlg(d.items||[])}
-  else if(d.type==='fs'){window.api.settings({fs:d.fs}).then(function(s){S=s})}
+  else if(d.type==='fs'&&typeof d.fs==='number'&&isFinite(d.fs)&&d.fs>0){window.api.settings({fs:d.fs}).then(function(s){S=s})}
   else if(d.type==='print-pdf'){try{window.LiNative.printHtml(String(d.html||''),String(d.name||'book'))}catch(err){toast(T('تعذر إنشاء PDF','Could not create the PDF'))}}
   else if(d.type==='share-text'){var P=window.Capacitor&&window.Capacitor.Plugins&&window.Capacitor.Plugins.Share;if(P)P.share({text:d.text}).catch(function(){});else if(navigator.clipboard)navigator.clipboard.writeText(d.text)}
   else if(d.type==='act'){lastAct=Date.now();if(cur&&cur.format==='audio'){var was=audOn;audOn=true;clearTimeout(audT);audT=setTimeout(function(){audOn=false;kaUpdate(true)},9000);if(!was){kaUpdate(true)}}}
@@ -522,7 +522,7 @@ window.addEventListener('message',function(e){
   else if(d.type==='audio-err'){toast(d.msg||'')}else if(d.type==='astate'){audOn=!!d.playing;clearTimeout(audT);if(cur&&cur.format==='audio')audSess(d.playing,d.pos,d.dur);kaUpdate(true)}else if(d.type==='audio'){if(audOn&&cur&&cur.format==='audio')audSess(true,d.pos,d.dur);var a={pos:d.pos,dur:d.dur,bm:d.bm,rate:(b.audio&&b.audio.rate)||1};b.audio=a;var pr=d.dur>0?Math.round(d.pos/d.dur*100):0;b.progress=pr;window.api.update(b.id,{audio:a,progress:pr,lastRead:Date.now()})}
   else if(d.type==='audio-end'){setFin(b,true);if(!window.__aqNext||!window.__aqNext(b.id))showEnd()}
   else if(d.type==='pdf'){var pr2=d.total>1?Math.round((d.page-1)/(d.total-1)*100):0;b.pdf={page:d.page,total:d.total};b.progress=pr2;if(d.page>=d.total&&d.total>1)showEnd();window.api.update(b.id,{pdf:b.pdf,progress:pr2,lastRead:Date.now()})}
-  else if(d.type==='back')closeBook();else if(d.type==='fs')window.api.fullscreen();else if(d.type==='findkey')toggleFind();else if(d.type==='open-url'){if(window.api.openUrl)window.api.openUrl(d.url)}else if(d.type==='bm-toast')toast(d.removed?'أُزيلت الإشارة':'أُضيفت إشارة مرجعية')});
+  else if(d.type==='back')closeBook();else if(d.type==='fs'&&d.fs===undefined)window.api.fullscreen();else if(d.type==='findkey')toggleFind();else if(d.type==='open-url'){if(window.api.openUrl)window.api.openUrl(d.url)}else if(d.type==='bm-toast')toast(d.removed?'أُزيلت الإشارة':'أُضيفت إشارة مرجعية')});
 var lisAcc=0,lisLast=0;
 setInterval(function(){var now=Date.now(),lis=!!(window.LiNative&&cur&&(spkOn||plOn||audOn));
   if(lis){var dl=lisLast?Math.min(120,Math.round((now-lisLast)/1000)):1;lisAcc+=Math.max(0,dl);lisLast=now}else{lisLast=0}
@@ -973,7 +973,7 @@ function aiClick(e){var D=window.liDesk,bt=e.target.closest('[data-ai]');if(!bt|
   else if(k==='idle')D.aiSet({idleMin:Number(bt.dataset.v)}).then(function(){say('')});
   else if(k==='cpu')D.aiSet({cpu:bt.dataset.v}).then(function(){say('')});
   else if(k==='tdiag'){bt.disabled=true;aiHold=true;say(T('جارٍ الاختبار… قد يستغرق دقائق في أول مرة.','Testing… the first time can take a few minutes.'));
-    D.aiDiag(!!(window.LiNative&&LiNative.hq&&LiNative.hq())).then(function(r){aiHold=false;r=r||{};
+    D.aiDiag(!!(window.LiNative&&LiNative.acc&&LiNative.acc())).then(function(r){aiHold=false;r=r||{};
       var info=' · '+T('النموذج: ','Model: ')+(r.model||'?')+(r.mb?' ('+r.mb+' MB)':'')+' · '+T('الذاكرة الحرة: ','Free memory: ')+(r.freeMB||'?')+' / '+(r.totalMB||'?')+' MB';
       say(r.ok?T('نجحت الترجمة: ','Translation worked: ')+'«'+r.text+'» · '+Math.round((r.ms||0)/100)/10+' s · '+(r.engine||'')+info:T('فشلت الترجمة: ','Translation failed: ')+(r.text||'?')+info)},function(){aiHold=false;say(T('تعذر الاختبار.','The test could not run.'))})}
   else if(k==='free')D.aiUnload().then(function(r){say(r&&r.busy?T('نموذج مشغول الآن، وسيُفرَّغ عند انتهاء مهمته.','A model is busy now. It will be freed when it finishes.'):T('تم تفريغ الذاكرة.','Memory freed.'))});

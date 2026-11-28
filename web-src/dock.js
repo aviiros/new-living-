@@ -82,7 +82,12 @@
   ['touchstart', 'mousemove', 'keydown', 'click'].forEach(function (e) { addEventListener(e, function (ev) { if (e === 'mousemove' && ev.clientY < innerHeight - 140) return; wake(); }, { passive: true, capture: true }); });
   handle.addEventListener('click', wake); handle.addEventListener('touchstart', wake, { passive: true });
   function open(name) { cur = cur === name ? '' : name; render(); wake(); }
+  // The Windows shell keeps the computer from suspending the app while a voice reads (liDesk.awake, driven by the library page on 'speak-state').
+  // On the phone this message comes from the native speech shim; here (Chromium speechSynthesis) the dock reports the state itself.
+  var spkLast = false;
+  function reportSpk() { var on = !!(S.on && !S.paused); if (NATIVE_TTS || on === spkLast) return; spkLast = on; P({ type: 'speak-state', on: on }); }
   function render() {
+    reportSpk();
     ['L', 'G', 'B', 'F'].forEach(function (k) { dock.querySelector('#dk' + k).classList.toggle('on', cur === k || (k === 'L' && S.on) || (k === 'G' && GD.on) || (k === 'B' && PG.on)); });
     pn.classList.toggle('on', !!cur); if (!cur) return;
     pn.innerHTML = cur === 'L' ? panelL() : cur === 'G' ? panelG() : cur === 'B' ? panelB() : panelF();
@@ -114,7 +119,11 @@
   }
   // Many sentences are handed to the speech engine ahead of time, so reading goes on by itself even when the page is frozen
   // by the phone (screen off / another app open). The page only follows along (highlight, position) when it is awake.
-  var LOOK = 400; try { if (window.LiNative || (parent && parent.LiNative)) LOOK = 1e6; } catch (e) {} // phone: queue the whole rest of the book
+  // Phone (native batching: Speaker.java takes the whole rest of the book): unlimited. Windows / Chromium speechSynthesis: a small bounded queue,
+  // refilled as each piece ends, so pause / stop / cancel act at once and the engine never holds thousands of utterances.
+  // The Windows shell also defines window.LiNative (translation), so the test is the native speech entry point, not the object itself.
+  var NATIVE_TTS = false; try { var NN = window.LiNative || (parent && parent.LiNative); NATIVE_TTS = !!(NN && typeof NN.speakBatch === 'function'); } catch (e) {}
+  var LOOK = NATIVE_TTS ? 1e6 : 6;
   function speakUnit(i, k0) {
     if (!SSf()) { S.on = false; render(); return; }
     var tok = ++S.tok, Q = { ni: i, nk: k0 || 0, out: 0, cache: {} }, shown = -1;
@@ -256,9 +265,9 @@
     var r = '';
     if (fontBase) r += '@font-face{font-family:LiAmiri;src:url("' + fontBase + 'Amiri-Regular.ttf")}@font-face{font-family:LiAmiri;font-weight:700;src:url("' + fontBase + 'Amiri-Bold.ttf")}@font-face{font-family:LiGaramond;src:url("' + fontBase + 'EBGaramond12-Regular.otf")}@font-face{font-family:LiGaramond;font-weight:700;src:url("' + fontBase + 'EBGaramond12-Bold.otf")}';
     var ff = FF[G.ff || 'def'];
-    if (ff) r += 'html body,html body p,html body li,html body blockquote,html body div,html body span,html body td{font-family:' + ff + '!important}';
-    if (G.lh) r += 'html body p,html body li,html body blockquote,html body dd{line-height:' + G.lh + '!important}';
-    if (G.just) r += 'html body p,html body li,html body blockquote{text-align:justify!important;hyphens:auto}';
+    if (ff) r += 'html body,html body :is(p,li,blockquote,div,span,td):not(.li-ui):not(.li-ui *):not(#li-tr-ui):not(#li-tr-ui *){font-family:' + ff + '!important}';  /* book text only: never the dock, the panels or the translate button */
+    if (G.lh) r += 'html body :is(p,li,blockquote,dd):not(.li-ui):not(.li-ui *):not(#li-tr-ui):not(#li-tr-ui *){line-height:' + G.lh + '!important}';
+    if (G.just) r += 'html body :is(p,li,blockquote):not(.li-ui):not(.li-ui *):not(#li-tr-ui):not(#li-tr-ui *){text-align:justify!important;hyphens:auto}';
     if (G.w && !PG.on) r += 'html body{max-width:' + ({ n: '34em', m: '44em', w: '58em' }[G.w] || 'none') + '!important;margin-left:auto!important;margin-right:auto!important}';
     fcss.textContent = r; if (PG.on) { var p = PG.pct(); PG.layout(); PG.goPct(p); }
   }
@@ -308,8 +317,8 @@
     mount(); applyType(); wake(); D.body.addEventListener('scroll', bodyScrolled, { passive: true });
     try { if (SSf() && SSf().onvoiceschanged !== undefined) SSf().onvoiceschanged = function () { if (cur === 'L') render(); }; } catch (e) {}
     if (G.mode === 'book') { collect(); setTimeout(function () { enterPaged(); var ip = window.__liInitPct; if (ip > 0 && ip < 99) PG.goPct(ip); applyType(); }, 350); }
-    window.__liDock = { act: act, open: open, state: function () { return { speaking: S.on, paused: S.paused, guide: GD.on, paged: PG.on, page: PG.page, pages: PG.pages, i: S.i, gi: GD.i }; }, PG: PG };
+    window.__liDock = { lookahead: function () { return LOOK; }, act: act, open: open, state: function () { return { speaking: S.on, paused: S.paused, guide: GD.on, paged: PG.on, page: PG.page, pages: PG.pages, i: S.i, gi: GD.i }; }, PG: PG };
   }
   if (D.readyState === 'loading') D.addEventListener('DOMContentLoaded', init); else init();
-  addEventListener('beforeunload', function () { cancelSpeech(); });
+  addEventListener('beforeunload', function () { cancelSpeech(); if (spkLast) { spkLast = false; P({ type: 'speak-state', on: false }); } });
 })();

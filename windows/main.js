@@ -108,11 +108,17 @@ function getWorker() {
   worker = w; return w;
 }
 // The person's choices (kept by the program itself, not by a page): local AI translation is the default, the larger model and the internet are options
-const PREF_DEFAULT = { hq: true, acc: false, online: false, ocrAi: true };
+// hq = High Quality mode (off by default: Fast mode), acc = larger model variant inside High Quality (off by default), online = internet translation (off)
+const PREF_DEFAULT = { hq: false, acc: false, online: false, ocrAi: true };
 const prefFile = () => path.join(app.getPath('userData'), 'prefs.json');
-function prefs() { let r = {}; try { r = JSON.parse(fs.readFileSync(prefFile(), 'utf8')) || {}; } catch (e) {} return Object.assign({}, PREF_DEFAULT, r); }
+function prefs() {
+  let r = {}; try { r = JSON.parse(fs.readFileSync(prefFile(), 'utf8')) || {}; } catch (e) {}
+  // Older versions saved the High Quality toggle under the name 'acc'. Keep the person's choice as 'hq' and never carry it over as the larger-model choice.
+  if (r.v !== 2) { if (r.acc) r.hq = true; delete r.acc; r.v = 2; }
+  return Object.assign({}, PREF_DEFAULT, r);
+}
 ipcMain.on('pref:get', (e) => { e.returnValue = prefs(); });
-ipcMain.on('pref:set', (_e, k, v) => { if (!(k in PREF_DEFAULT)) return; try { const p = prefs(); p[k] = !!v; const f = prefFile(), t = f + '.tmp'; fs.writeFileSync(t, JSON.stringify(p)); fs.renameSync(t, f); } catch (e) {} });
+ipcMain.on('pref:set', (_e, k, v) => { if (!(k in PREF_DEFAULT)) return; try { const p = prefs(); p[k] = !!v; p.v = 2; const f = prefFile(), t = f + '.tmp'; fs.writeFileSync(t, JSON.stringify(p)); fs.renameSync(t, f); } catch (e) {} });
 ipcMain.on('tr:go', (_e, id, text, src, tgt, online, hq, acc) => {
   try { pending.add(id); getWorker().postMessage({ id, text: String(text), src, tgt, online: !!online, hq: !!hq, acc: !!acc }); }
   catch (e) { pending.delete(id); toUI({ id: '', kind: 'nomodel', text: String((e && e.message) || e).slice(0, 90) }); toUI({ id, kind: 'err', text: 'worker' }); }

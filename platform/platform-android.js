@@ -1436,7 +1436,7 @@
     colDel: A(function (id) { lib.collections = lib.collections.filter(function (c) { return c.id !== id; }); lib.books.forEach(function (b) { b.collections = (b.collections || []).filter(function (x) { return x !== id; }); }); save(); return lib; }),
     colToggle: A(function (bid, cid) { var b = find(bid); if (b) { b.collections = b.collections || []; var i = b.collections.indexOf(cid); if (i >= 0) b.collections.splice(i, 1); else b.collections.push(cid); save(); } return lib; }),
     order: A(function (ids) { (ids || []).forEach(function (id, i) { var b = find(id); if (b) b.order = i; }); save(); return lib; }),
-    settings: A(function (s) { Object.assign(lib.settings, s); if ('lang' in s) syncReminder(); if ('lang' in s || 'quoteNotify' in s || 'quoteAt' in s) syncQuotes(true); save(); return lib; }),
+    settings: A(function (s) { s = s || {}; Object.keys(s).forEach(function (k) { if (s[k] === undefined || (k === 'fs' && !(typeof s[k] === 'number' && isFinite(s[k]) && s[k] > 0))) delete s[k]; }); /* an undefined / invalid value must never overwrite a saved setting (font size) */ Object.assign(lib.settings, s); if ('lang' in s) syncReminder(); if ('lang' in s || 'quoteNotify' in s || 'quoteAt' in s) syncQuotes(true); save(); return lib; }),
     fullscreen: function () { return Promise.resolve(); }, reveal: function () { return Promise.resolve(); }
   };
   window.api = api; window.__liReady = ready;

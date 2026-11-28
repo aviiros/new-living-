@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['platform/platform-android.js', 'web-src/library.html', 'scripts/test-library-android.js', 'scripts/test-android-fixes.js', 'scripts/test-android-audio.js', 'web-src/convert.js', 'web-src/dock.js', 'android/**', 'scripts/test-pdf-scan.js', 'web-src/pdfviewer.html', 'scripts/test-pdf-tools.js', 'scripts/testdata/**', '.github/workflows/test-pdf-tools.yml']
+    paths: ['platform/platform-android.js', 'web-src/library.html', 'scripts/test-library-android.js', 'scripts/test-android-fixes.js', 'scripts/test-android-audio.js', 'scripts/test-windows-phase1.js', 'platform/platform-desktop-pre.js', 'windows/main.js', 'windows/ai-registry.mjs', 'windows/translator-worker.mjs', 'web-src/reader.js', 'web-src/convert.js', 'web-src/dock.js', 'android/**', 'scripts/test-pdf-scan.js', 'web-src/pdfviewer.html', 'scripts/test-pdf-tools.js', 'scripts/testdata/**', '.github/workflows/test-pdf-tools.yml']
 jobs:
   t:
     runs-on: ubuntu-latest
@@ -19,3 +19,4 @@ jobs:
       - run: node scripts/test-library-android.js
       - run: node scripts/test-android-fixes.js
       - run: node scripts/test-android-audio.js
+      - run: node scripts/test-windows-phase1.js
