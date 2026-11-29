@@ -1,0 +1,41 @@
+name: Hy-MT3 real model test (Windows)
+# Real model, real bundled llama.cpp, the app's own worker and CPU limiter, on a GitHub Windows machine. Manual, because it downloads 1.35 GB.
+on:
+  workflow_dispatch:
+  push:
+    branches: [tmp-hymt3b]
+jobs:
+  readme:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          curl -sL https://huggingface.co/tencent/Hy-MT3-1.8B-GGUF/resolve/main/README.md | sed -n '/## Inference and Deployment/,$p' | head -150
+  real:
+    runs-on: windows-latest
+    timeout-minutes: 80
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - name: Build the CPU limiter
+        shell: bash
+        run: gcc -O2 -municode -o windows/native/li-runner.exe windows/native/li-runner.c -lpsapi && ls -la windows/native/li-runner.exe
+      - name: Real Hy-MT3 test
+        shell: bash
+        run: node scripts/hymt3-real.mjs
+      - name: Remove the firewall rules
+        if: always()
+        shell: pwsh
+        run: |
+          netsh advfirewall firewall delete rule name=li-block-node
+          netsh advfirewall firewall delete rule name=li-block-llama
+      - name: Report
+        if: always()
+        shell: bash
+        run: if [ -f hymt3-real.json ]; then cat hymt3-real.json; fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: hymt3-real-report
+          path: hymt3-real.json
+          if-no-files-found: ignore

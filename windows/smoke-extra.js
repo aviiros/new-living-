@@ -45,50 +45,18 @@ module.exports = async function (c) {
   await wait(30000);
   const s3 = await api.aiState(); x.afterIdle = s3.stats.translate;
   need('idle_unload', s3.stats.translate.state === 'stopped');
-  need('files_kept_after_unload', s3.models.find((m) => m.id === 'hymt').have);
+  need('files_kept_after_unload', s3.models.find((m) => m.id === 'hymt3').have);
   await api.aiSet({ idleMin: 5 });
   const again = await hq('again', SENT[0], SENT[1], SENT[2]); x.reloaded = again;
-  need('reload_after_unload', again.engine === 'hymt' && !!again.text);
+  need('reload_after_unload', again.engine === 'hymt3' && !!again.text);
   const u = await api.aiUnload(); const s4 = await api.aiState(); need('manual_unload', !u.busy && s4.stats.translate.state === 'stopped');
 
-  // 3. download a catalog model (with stop and resume), check its fingerprint, run it, then delete it
-  await api.aiDl('hymt-q6'); let paused = false, resumed = false, t0 = Date.now(), last = null;
-  for (;;) {
-    await wait(1500); const s = await api.aiState(), m = s.models.find((z) => z.id === 'hymt-q6'); last = m;
-    if (m.have && !m.dl) break;
-    if (!paused && m.dl && m.dl.state === 'downloading' && m.dl.pct >= 10) { await api.aiDlPause('hymt-q6'); paused = true; await wait(1500); const q = (await api.aiState()).models.find((z) => z.id === 'hymt-q6'); x.pausedState = q.dl && q.dl.state; need('download_pause', q.dl && q.dl.state === 'paused'); await api.aiDl('hymt-q6'); resumed = true; }
-    if (m.dl && m.dl.state === 'error') { x.dlError = m.dl.err; break; }
-    if (Date.now() - t0 > 8 * 60000) { x.dlTimeout = true; break; }
-  }
-  need('download_done', last && last.have && !last.dl, { paused, resumed, sec: Math.round((Date.now() - t0) / 1000) });
-  if (last && last.have) {
-    const v = await api.aiVerify('hymt-q6'); need('verify_ok', v.ok);
-    await api.aiSelect('translate', 'hymt-q6');
-    const q6 = await hq('q6', SENT[0], SENT[1], SENT[2]); x.q6 = q6;
-    const sq = (await api.aiState()).stats.translate; x.q6Stats = sq;
-    need('q6_runs', q6.engine === 'hymt' && !!q6.text, q6);
-    await api.aiSelect('translate', 'hymt');
-    await api.aiRemove('hymt-q6'); const left = fs.existsSync(path.join(E.llamaDir(M), 'HY-MT1.5-1.8B-Q6_K.gguf'));
-    need('delete_download', !left && fs.existsSync(path.join(E.llamaDir(M), 'HY-MT1.5-1.8B-Q4_K_M.gguf')));
-  }
-
-  // 4. add a model from this computer: a real one (through a folder with an Arabic name), an unsupported one and a broken one
-  const dir = E.llamaDir(M), ar = path.join(path.dirname(dir), 'نماذج عربية');
-  try { fs.rmSync(ar, { force: true, recursive: true }); fs.symlinkSync(dir, ar, 'junction'); } catch (e) { x.junctionError = String(e); }
-  const real = path.join(ar, 'HY-MT1.5-1.8B-Q4_K_M.gguf');
-  const add = await c.addModel('translate', real, ''); x.addReal = add;
-  need('add_real_model', add.ok);
-  if (add.ok) {
-    const r1 = await hq('custom', SENT[0], SENT[1], SENT[2]); x.customRun = r1;
-    need('custom_model_runs_arabic_path', r1.engine === 'hymt' && !!r1.text);
-    await api.aiRemove(add.id); need('custom_removed_files_kept', fs.existsSync(real) && !R.load(M).custom.some((m) => m.id === add.id));
-  }
-  const txt = path.join(dir, 'not-a-model.gguf'); fs.writeFileSync(txt, 'hello');
-  const bad1 = await c.addModel('translate', txt, ''); need('reject_text_file', !bad1.ok && bad1.text === 'badfile', bad1);
-  const fake = path.join(dir, 'fake.gguf'); const buf = Buffer.alloc(25 * 1048576); buf.write('GGUF'); fs.writeFileSync(fake, buf);
-  const bad2 = await c.addModel('translate', fake, ''); need('reject_unrunnable_model', !bad2.ok && bad2.text === 'cannotload', bad2);
-  for (const f of [txt, fake]) { try { fs.rmSync(f, { force: true }); } catch (e) {} }
-  x.activeAfterAdd = R.load(M).active; need('active_restored', ['hymt', 'hymt2'].includes(R.load(M).active.translate));
+  // 3. Hy-MT3 (the only High Quality model): its file is installed, checked (fingerprint + marker), and no translation model can be added by hand any more
+  { const v = await api.aiVerify('hymt3'); need('verify_ok', v.ok);
+    need('hymt3_installed', R.have(M, R.resolveId(M, 'hymt3')));
+    const txt = path.join(E.llamaDir(M), 'not-a-model.gguf'); fs.writeFileSync(txt, 'hello');
+    const bad1 = await c.addModel('translate', txt, ''); need('translate_model_add_refused', !bad1.ok, bad1); try { fs.rmSync(txt, { force: true }); } catch (e) {} }
+  const dir = E.llamaDir(M); x.activeAfterAdd = R.load(M).active; need('active_is_hymt3', R.load(M).active.translate === 'hymt3');
 
   // 5. old processors: only the engine variants for AVX-only (Sandy Bridge, like the Core i5 2nd generation) or SSE4.2 (1st generation) stay
   x.variants = {};
@@ -103,7 +71,7 @@ module.exports = async function (c) {
       for (const p of found) { try { fs.renameSync(p + '.off', p); } catch (e) {} }
     } catch (e) { x.variants[keep] = { error: String(e && e.message || e) }; }
   }
-  need('runs_on_avx_only_engine', x.variants.sandybridge && x.variants.sandybridge.engine === 'hymt');
+  need('runs_on_avx_only_engine', x.variants.sandybridge && x.variants.sandybridge.engine === 'hymt3');
 
   // 5b. new models against the current ones (reported)
   try { await require('./smoke-pp.js')(c); } catch (e) { x.ppError = String((e && e.stack) || e).slice(0, 500); }

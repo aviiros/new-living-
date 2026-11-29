@@ -70,7 +70,7 @@ async function until(fn, ms, step = 50) { const t0 = Date.now(); while (Date.now
   const mkCache = (name) => {
     const cache = path.join(TMP, name), d = R.llamaDir ? null : null; const L = E.llamaDir(cache);
     const base = R.ppBase(); for (const f of base.files) { const fp = path.join(L, f.name); fs.writeFileSync(fp, ''); if (f.bytes) fs.truncateSync(fp, f.bytes); }
-    for (const id of ['hymt2', R.ACC_ID]) { const m = R.all(cache).find((x) => x.id === id); for (const f of m.files) { const fp = path.join(L, f.name); fs.writeFileSync(fp, ''); fs.truncateSync(fp, f.bytes); } }
+    { const m = R.all(cache).find((x) => x.id === 'hymt3'); for (const f of m.files) { const fp = path.join(L, f.name); fs.writeFileSync(fp, ''); fs.truncateSync(fp, f.bytes); fs.writeFileSync(fp + '.ok', JSON.stringify({ bytes: f.bytes })); } }
     const bin = path.join(L, 'bin'); fs.mkdirSync(bin, { recursive: true }); fs.copyFileSync(P2 + '/fake-llama.js', path.join(bin, 'llama-server.exe')); fs.chmodSync(path.join(bin, 'llama-server.exe'), 0o755);
     return cache;
   };
@@ -134,13 +134,13 @@ async function until(fn, ms, step = 50) { const t0 = Date.now(); while (Date.now
     if (f1.kind === 'ok') console.log('skip  Fast failure check: the small engines are installed and worked on this machine (' + f1.engine + ')');
     else {
       ck('fast: when Bergamot and Marian both fail the person gets an error, not a translation', f1.kind === 'err');
-      ck('fast: the error names both engines and says no other engine was used', /Bergamot:/.test(f1.text) && /Marian:/.test(f1.text) && /No other engine was used/.test(f1.text), f1.text.slice(0, 260));
+      ck('fast: with no model installed the error says what is missing and where to install it (phase 3 wording: nothing is downloaded while translating)', /not installed/.test(f1.text) && /Install them from Local AI/.test(f1.text) && f1.code === 'nopair', f1.text.slice(0, 260));
       ck('fast: NLLB is not mentioned and not started', !/nllb/i.test(f1.text) && !fs.existsSync(path.join(cache, 'models--Xenova--nllb-200-distilled-600M')));
       ck('fast: no local AI program was started by a Fast request', events(log).length === 0); }
-    // 7b. high quality: HY-MT 2 answers
+    // 7b. high quality: Hy-MT3 answers
     ask('h1', { hq: true, acc: false }); const h1 = await reply('h1');
     ck('hq: High Quality uses the local AI program and answers', h1.kind === 'ok' && /[؀-ۿ]/.test(h1.text) && /hymt/.test(h1.engine), JSON.stringify(h1).slice(0, 200));
-    ck('hq: the first load used the Q4_K_M model (not Q8)', events(log).find((x) => x.t === 'start').model === R.all(cache).find((x) => x.id === 'hymt2').files[0].name);
+    ck('hq: the load used the Hy-MT3 Q4_K_M file', events(log).find((x) => x.t === 'start').model === R.all(cache).find((x) => x.id === 'hymt3').files[0].name);
     // 7c. engine switching conflicts: four requests at once, alternating the two models
     fs.writeFileSync(log, '');
     ['s1', 's2', 's3', 's4'].forEach((id, i) => ask(id, { hq: true, acc: i % 2 === 1 }));
@@ -149,10 +149,10 @@ async function until(fn, ms, step = 50) { const t0 = Date.now(); while (Date.now
     const ev = events(log); let live = 1 /* the base model from the step before is still running */, max = 1, order = true; const alivePid = new Set();
     for (const x of ev) { if (x.t === 'start') { live++; alivePid.add(x.pid); } if (x.t === 'stop') live--; max = Math.max(max, live); }
     ck('switch: never two local AI programs alive at the same time while switching', max <= 1 && live === 1, 'max alive=' + max + ' events=' + ev.map((x) => x.t + ':' + x.model.slice(-12, -5)).join(' '));
-    ck('switch: requests base, larger, base, larger load: (base already running) larger, base, larger', ev.filter((x) => x.t === 'start').map((x) => /Q8/i.test(x.model) ? 'q8' : 'q4').join() === 'q8,q4,q8', ev.filter((x) => x.t === 'start').map((x) => x.model).join());
+    ck('switch: there is only one High Quality model now: the old acc flag causes no reload (no start/stop events at all)', ev.filter((x) => x.t === 'start' || x.t === 'stop').length === 0, ev.map((x) => x.t + ':' + x.model).join());
     // 7d. cancel
     ask('k1', { hq: true, acc: false }); ask('k2', { hq: true, acc: false });
-    await sleep(900); const tc = Date.now(); t.send({ cancel: 'k2' });
+    await sleep(100); const tc = Date.now(); t.send({ cancel: 'k2' });
     const k2 = await reply('k2', 5000);
     ck('cancel: a request that is still waiting is answered as cancelled at once', k2.kind === 'err' && k2.text === 'cancelled' && Date.now() - tc < 1000, k2.text + ' ' + (Date.now() - tc) + ' ms');
     const k1 = await reply('k1'); ck('cancel: the other request is not affected', k1.kind === 'ok');
@@ -170,7 +170,7 @@ async function until(fn, ms, step = 50) { const t0 = Date.now(); while (Date.now
   { const cache = mkCache('tr2'), t = spawnW('translator-worker.mjs', cache, { LI_FAKE_LOG: path.join(TMP, 'tr2.log') });
     fs.rmSync(path.join(E.llamaDir(cache), 'bin', 'llama-server.exe')); fs.writeFileSync(path.join(E.llamaDir(cache), 'bin', 'llama-server.exe'), '#!/bin/sh\nexit 3\n'); fs.chmodSync(path.join(E.llamaDir(cache), 'bin', 'llama-server.exe'), 0o755);
     t.send({ id: 'x1', text: 'Hello world.', src: 'en', tgt: 'ar', hq: true }); await t.got((m) => m.id === 'x1', 30000); const x1 = t.msgs.find((m) => m.id === 'x1');
-    ck('hq failure: clear error, says no other engine was used, no translation from another engine', x1.kind === 'err' && /High quality translation failed/.test(x1.text) && /No other engine was used/.test(x1.text), x1.text.slice(0, 200));
+    ck('hq failure: clear error, says no other engine was used, no translation from another engine', x1.kind === 'err' && /High quality translation \(Hy-MT3\) failed/.test(x1.text) && /No other model or engine was used/.test(x1.text), x1.text.slice(0, 200));
     await t.w.terminate(); }
 
   // ================= 8. resource manager (the real code of main.js, run with stand-in workers)
