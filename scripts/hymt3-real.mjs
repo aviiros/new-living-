@@ -57,6 +57,7 @@ async function direct(ctx, name) {
     const body = { messages: [{ role: 'user', content: 'Translate the following text into Arabic. Note that you should only output the translated result without any additional explanation:\n\n' + S.en[1] }], temperature: 0.7, top_p: 0.6, top_k: 20, repeat_penalty: 1.05, max_tokens: 200 };
     const tt = t0(); const j = await (await fetch('http://127.0.0.1:' + port + '/v1/chat/completions', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })).json();
     res.answer = j.choices && j.choices[0] && j.choices[0].message.content; res.ms = t0() - tt; res.timings = j.timings ? { prompt_per_second: Math.round(j.timings.prompt_per_second * 10) / 10, predicted_per_second: Math.round(j.timings.predicted_per_second * 10) / 10, predicted_n: j.timings.predicted_n } : null; res.usage = j.usage;
+    res.cpuModules = (await ps("(Get-Process -Id " + p.pid + ").Modules | Where-Object { $_.ModuleName -like 'ggml-cpu*' } | ForEach-Object { $_.ModuleName }")).split(/\r?\n/).filter(Boolean);
     const pr = (await procs()).find((x) => x.id === p.pid) || (await procs())[0]; if (pr) { res.wsMB = Math.round(pr.ws); res.peakMB = Math.round(pr.peak); }
   }
   try { p.kill(); } catch (e) {} await sleep(1500); fs.closeSync(out);
@@ -64,7 +65,7 @@ async function direct(ctx, name) {
   return res; }
 { const a = await direct(4096, 'ctx4096'); rep.direct4096 = a;
   need('C1 the bundled llama.cpp loads Hy-MT3 Q4_K_M and answers (-c 4096, 2 threads)', a.ready && !!a.answer && /[؀-ۿ]/.test(a.answer), { loadMs: a.loadMs, answer: a.answer, timings: a.timings, peakMB: a.peakMB });
-  need('C2 the engine loaded the AVX-only variant: AVX on, AVX2 off, FMA off', /AVX\s*=\s*1/.test(a.systemInfo) && /AVX2\s*=\s*0/.test(a.systemInfo) && !/FMA\s*=\s*1/.test(a.systemInfo), a.systemInfo ? a.systemInfo : a.logHead);
+  need('C2 the running engine process has loaded ONLY the AVX-only CPU backend (ggml-cpu-sandybridge.dll); no AVX2/FMA backend was available to it', a.cpuModules && a.cpuModules.length === 1 && /sandybridge/i.test(a.cpuModules[0]), a.cpuModules);
   const b = await direct(8192, 'ctx8192'); rep.direct8192 = b; need('C3 same model with the documented maximum context (-c 8192): loads, RAM compared', b.ready, { loadMs: b.loadMs, peakMB: b.peakMB, vs4096: a.peakMB }); save(); }
 
 // ---------- D. network blocked (Windows firewall) — everything after this point is offline
