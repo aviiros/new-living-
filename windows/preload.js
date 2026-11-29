@@ -1,6 +1,10 @@
 const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('liDesk', {
   translate: (id, text, src, tgt, online, hq, acc) => ipcRenderer.send('tr:go', id, text, src, tgt, !!online, !!hq, !!acc),
+  installPairs: (id, spec) => ipcRenderer.send('tr:install', String(id), spec),
+  pairInfo: () => ipcRenderer.invoke('tr:pairs'),
+  ocrBegin: () => ipcRenderer.invoke('ai:ocr:begin'),
+  ocrEnd: () => ipcRenderer.invoke('ai:ocr:end'),
   cancelTranslate: (id) => ipcRenderer.send('tr:cancel', id),
   prefs: () => ipcRenderer.sendSync('pref:get'),
   setPref: (k, v) => ipcRenderer.send('pref:set', String(k), v),
@@ -27,6 +31,8 @@ contextBridge.exposeInMainWorld('liDesk', {
   aiUnload: () => ipcRenderer.invoke('ai:unload'),
   aiPause: (k) => ipcRenderer.invoke('ai:pause', k),
   aiResume: (k) => ipcRenderer.invoke('ai:resume', k),
+  aiLegacy: () => ipcRenderer.invoke('ai:legacy'),
+  aiLegacyClean: () => ipcRenderer.invoke('ai:legacyclean'),
   aiDl: (id) => ipcRenderer.invoke('ai:dl', id),
   aiDlPause: (id) => ipcRenderer.invoke('ai:dlpause', id),
   aiDlCancel: (id) => ipcRenderer.invoke('ai:dlcancel', id),

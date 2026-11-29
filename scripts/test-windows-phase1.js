@@ -39,14 +39,14 @@ const W = path.join(__dirname, '..'); const fail = [], ck = (n, c, x) => { conso
   ck('main: pref:set stores the new format marker', /p\[k\] = !!v; p\.v = 2;/.test(ms));
   // ===== 3. what the worker and registry actually do with those two flags
   const wk = fs.readFileSync(W + '/windows/translator-worker.mjs', 'utf8');
-  ck('worker: local AI only when hq is on', /if \(m\.hq\) \{/.test(wk) && /viaAi\(text, src, tgt, m\.acc, id\)/.test(wk));
-  ck('worker: Fast path = Bergamot then Marian', /\} else \{[\s\S]*?r = await viaBergamot\(text, src, tgt, id\)/.test(wk) && /r = await marian\(text, src, tgt, id\)/.test(wk));
+  ck('worker: local AI only when hq is on', /if \(m\.hq\) \{/.test(wk) && /viaAi\(text, src, tgt, id\)/.test(wk));
+  ck('worker: Fast path = Bergamot then Marian', /const pl = fastPlan\(src, tgt\)/.test(wk) && /o\.engine === 'bergamot' \? await viaBergamot\(text, o\.legs, id\) : await marian\(text, o\.legs, id\)/.test(wk));
   ck('worker: internet only when the online flag is set', /if \(m\.online && process\.env\.LI_SMOKE !== '1'\)/.test(wk));
   const reg = await import(W + '/windows/ai-registry.mjs'); const cache = fs.mkdtempSync(os.tmpdir() + '/reg-');
-  const base = reg.resolve(cache, 'translate'), acc = reg.resolveId(cache, reg.ACC_ID);
-  ck('registry: High Quality model = HY-MT 2 Q4_K_M', base.id === 'hymt2' && base.quant === 'Q4_K_M' && /HY-MT2.*Q4_K_M\.gguf$/i.test(base.files[0].name), base.id + ' ' + base.quant + ' ' + base.files[0].name);
-  ck('registry: the bigger variant is separate (Q8_0) and only used when acc is on', acc.quant === 'Q8_0' && base.id !== acc.id);
-    ck('worker: acc picks Q8 only when true', /aiAcc && R\.resolveId\(workerData\.cache, R\.ACC_ID\)\) \|\| R\.resolve\(workerData\.cache, 'translate'\)/.test(wk), 'model = (acc && Q8) || the chosen translate model (hymt2 Q4_K_M by default)');
+  const base = reg.resolve(cache, 'translate');
+  ck('registry: High Quality model = Hy-MT3 1.8B Q4_K_M (the only one)', base.id === 'hymt3' && base.quant === 'Q4_K_M' && base.files[0].name === 'Hy-MT3-1.8B-Q4_K_M.gguf' && base.files[0].bytes === 1348432160, base.id + ' ' + base.quant + ' ' + base.files[0].name);
+  ck('registry: no second High Quality model is offered (no HY-MT 1.5 / 2, no Q8 variant, no PLaMo)', reg.all(cache).filter((m) => m.kind === 'translate').length === 1 && !reg.ACC_ID);
+  ck('worker: the old "acc" flag does not change the model any more', !/aiAcc|ACC_ID/.test(wk));
   // ===== 4. library page: fullscreen message vs font-size message
   const root = os.tmpdir() + '/wp1site-' + process.pid; fs.cpSync(W + '/web-src', root, { recursive: true }); fs.mkdirSync(root + '/lib', { recursive: true });
   fs.copyFileSync(W + '/node_modules/jszip/dist/jszip.min.js', root + '/lib/jszip.min.js'); fs.copyFileSync(W + '/platform/platform-android.js', root + '/platform-android.js');

@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import https from 'node:https';
+import http from 'node:http';
 import net from 'node:net';
 import crypto from 'node:crypto';
 import { spawn, spawnSync, execFile } from 'node:child_process';
@@ -28,7 +29,8 @@ export function download(url, dest, onPct, hops = 0, ctl = null) {
     let req = null, resp = null, out = null, over = false;
     const fail = (e) => { if (over) return; over = true; reject(e); }, fin = (v) => { if (over) return; over = true; resolve(v); };
     if (ctl) ctl.abort = () => { ctl.stopped = true; try { if (req) req.destroy(); } catch (e) {} try { if (resp) resp.destroy(); } catch (e) {} try { if (out) out.end(); } catch (e) {} fail(new Error('paused')); };
-    req = https.get(url, { headers: have ? { Range: 'bytes=' + have + '-', 'User-Agent': 'LivingIdeas' } : { 'User-Agent': 'LivingIdeas' } }, (r) => {
+    const lib = (process.env.LI_TEST === '1' && /^http:/.test(url)) ? http : https; // plain http only for the automatic tests (local stand-in server)
+    req = lib.get(url, { headers: have ? { Range: 'bytes=' + have + '-', 'User-Agent': 'LivingIdeas' } : { 'User-Agent': 'LivingIdeas' } }, (r) => {
       resp = r;
       if (ctl && ctl.stopped) { r.destroy(); return fail(new Error('paused')); }
       if ([301, 302, 303, 307, 308].includes(r.statusCode) && r.headers.location) { r.resume(); over = true; return resolve(download(new URL(r.headers.location, url).href, dest, onPct, hops + 1, ctl)); }
@@ -76,10 +78,15 @@ export async function fetchModel(m, cb, ctl) {
   for (const f of files) {
     const dest = path.join(dir, f.name);
     if (ctl && ctl.stopped) throw new Error('paused');
-    if (!fileOk(dest, f.bytes)) {
-      await download(f.url, dest, (p) => { if (cb.pct) cb.pct(Math.round((done + sz(f) * p / 100) * 100 / total)); }, 0, ctl);
-      if (f.sha256) { if (cb.phase) cb.phase('verifying'); if (!shaOk(await sha256(dest), f.sha256)) { try { fs.rmSync(dest, { force: true }); } catch (e) {} throw new Error('file check failed (damaged download)'); } }
+    const mk = m.mark ? dest + '.ok' : '';
+    let fresh = false;
+    if (!fileOk(dest, f.bytes)) { if (mk) { try { fs.rmSync(mk, { force: true }); } catch (e) {} } await download(f.url, dest, (p) => { if (cb.pct) cb.pct(Math.round((done + sz(f) * p / 100) * 100 / total)); }, 0, ctl); fresh = true; }
+    // a file is checked right after it arrives; a file of the right size that has no "checked" marker (the program stopped before the check) is checked too
+    if (f.sha256 && (fresh || (mk && !markOk(dest)))) {
+      if (cb.phase) cb.phase('verifying');
+      if (!shaOk(await sha256(dest), f.sha256)) { try { fs.rmSync(dest, { force: true }); } catch (e) {} if (mk) { try { fs.rmSync(mk, { force: true }); } catch (e) {} } throw new Error('file check failed (damaged download)'); }
     }
+    if (mk) { try { fs.writeFileSync(mk, JSON.stringify({ bytes: fs.statSync(dest).size, at: Date.now() })); } catch (e) {} }
     done += sz(f);
   }
   if (cb.pct) cb.pct(100);
@@ -103,6 +110,7 @@ export class Srv {
   kill() { clearInterval(this.timer); try { this.cmd('quit'); } catch (e) {} try { this.proc.kill(); } catch (e) {} }
 }
 // a fingerprint may be the whole value or its first 16 characters (as published on some model pages); files without one are checked by size only
+export const markOk = (f) => { try { return JSON.parse(fs.readFileSync(f + '.ok', 'utf8')).bytes === fs.statSync(f).size; } catch (e) { return false; } };
 export const shaOk = (actual, want) => !want || actual.startsWith(want);
 export const BUILD = 'b12532';
 // Starts the server and waits until it answers. onDead() is called if the process stops later.

@@ -389,20 +389,24 @@
     if (webAvail()) return webGate(onP, noAsk);
     if (!aiAvail()) return Promise.resolve(false);
     // 'li-ai-ocr2': the person's own switch (default on). The older key 'li-ai-ocr' is ignored: it may have been set to off by an early "no" to a big download.
-    try { if (localStorage.getItem('li-ai-ocr2') === '0') return Promise.resolve(false); } catch (e) {}
-    var D = window.liDesk;
+    // Windows: when PaddleOCR cannot be used the person is told why and asked; the backup reader (Tesseract) is never started silently.
+    var off = false; try { off = localStorage.getItem('li-ai-ocr2') === '0'; } catch (e) {}
+    window.liOcrWhy = '';
+    var D = window.liDesk, fb = function (ar, en) { window.liOcrWhy = TT(ar, en); return noAsk ? false : askFallback(ar, en); };
+    if (off) return Promise.resolve(fb('أُوقفت من الإعدادات', 'it is switched off in Settings'));
     return D.ocrStatus().then(function (st) {
-      if (!st || !st.win || !st.ram) return false;
+      if (!st || !st.win) return fb('غير متاح على هذا الجهاز', 'it is not available on this computer');
+      if (!st.ram) return fb('الذاكرة الحرة لا تكفي الآن', 'there is not enough free memory right now');
       if (st.have) return true;
-      var small = (st.needMB || 0) <= 150; // PaddleOCR (about 50 MB): downloaded without asking, once
-      var ask = small ? Promise.resolve(true) : window.__liAsk ? askYN(TT('قراءة أدق بالذكاء الاصطناعي', 'More accurate reading with local AI'), TT('لقراءة النص من الصور والملفات الممسوحة بدقة أعلى يلزم تنزيل موديل صغير (نحو 50 ميجا) مرة واحدة، ثم يعمل دون إنترنت. هل تريد تنزيله الآن؟ إن رفضت يُستخدم القارئ السريع الحالي.', 'Reading scanned pages and photos much more accurately needs a one-time download of a small model (about 50 MB). After that it works offline. Download it now? If you decline, the current fast reader is used.'), TT('تنزيل', 'Download'), TT('لا، استخدم السريع', 'No, use the fast reader')) : Promise.resolve(false);
+      // the models are saved once, only after the person agrees
+      var ask = window.__liAsk ? askYN(TT('قراءة أدق بالذكاء الاصطناعي', 'More accurate reading with local AI'), TT('لقراءة النص من الصور والملفات الممسوحة بدقة أعلى يلزم تنزيل نموذج القراءة (PaddleOCR، نحو ' + (st.needMB || 50) + ' ميجا) مرة واحدة، ثم يعمل دون إنترنت. هل تريد تنزيله الآن؟', 'To read scanned pages accurately the reading model (PaddleOCR, about ' + (st.needMB || 50) + ' MB) must be downloaded once, then it works offline. Download it now?')) : Promise.resolve(false);
       return ask.then(function (yes) {
-        if (!yes) return false;
+        if (!yes) return fb('لم تنزّل النموذج', 'the model was not downloaded');
         if (onP) onP(1, TT('جارٍ تنزيل موديل القراءة (مرة واحدة)…', 'Downloading the reading model (one time)…'));
         try { D.onAiProg && D.onAiProg(function (t) { if (onP) onP(1, TT('جارٍ تنزيل موديل القراءة (مرة واحدة) ', 'Downloading the reading model (one time) ') + t); }); } catch (e) {}
-        return D.ocrPrep().then(function (r) { return !!(r && r.kind === 'ok'); });
+        return D.ocrPrep().then(function (r) { return r && r.kind === 'ok' ? true : fb('تعذّر تحميل النموذج' + (r && r.text ? ' (' + String(r.text).slice(0, 80) + ')' : ''), 'the model could not be loaded' + (r && r.text ? ' (' + String(r.text).slice(0, 80) + ')' : '')); });
       });
-    }).catch(function () { return false; });
+    }).catch(function (e) { if (e && e.liAsked) throw e; return fb('تعذّر فحص قارئ الصفحات: ' + whyMsg(e), 'the page reader could not be checked: ' + whyMsg(e)); });
   }
   // Lines of a scanned page with their place on it (fractions of the page), for the text layer of a PDF opened as it is.
   // Uses the same local reader and the same page clean-up as the conversion. Returns null when no reader is available.
@@ -419,7 +423,7 @@
       var load = window.liArFix ? window.liArFix.load() : Promise.resolve();
       return load.then(function () { return enhanceAsync(cv); }).then(function (ecv) {
         var job = webAvail() ? window.liPP.lines(scaleCv(ecv, 1700), 'auto')
-          : window.liDesk.ocrLines(canvasPng(ecv, 2400), 'auto').then(function (r) { if (!r || r.kind !== 'ok' || !r.text) return null; try { return JSON.parse(r.text); } catch (e) { return null; } });
+          : canvasPngAsync(ecv, 2400).then(function (png) { return window.liDesk.ocrLines(png, 'auto'); }).then(function (r) { if (!r || r.kind !== 'ok' || !r.text) return null; try { return JSON.parse(r.text); } catch (e) { return null; } });
         return job.then(function (r) {
           if (!r || !r.rows || !r.w) return null;
           return { script: r.script, rows: r.rows.map(function (x) { var b = x.b, t = window.liArFix && r.script === 'arabic' ? window.liArFix.fix(x.t) : x.t; return { t: t, x: b[0] / r.w, y: b[1] / r.h, w: (b[2] - b[0]) / r.w, h: (b[3] - b[1]) / r.h }; }) };
@@ -448,6 +452,15 @@
     if (sc < 1) { c = document.createElement('canvas'); c.width = Math.round(cv.width * sc); c.height = Math.round(cv.height * sc); var g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(cv, 0, 0, c.width, c.height); }
     return c.toDataURL('image/png');
   }
+  // the same picture as canvasPng but encoded off the main thread (toBlob), so a large page does not freeze the window while it is turned into a PNG
+  function canvasPngAsync(cv, maxSide) {
+    var sc = Math.min(1, maxSide / Math.max(cv.width, cv.height)), c = cv;
+    if (sc < 1) { c = document.createElement('canvas'); c.width = Math.round(cv.width * sc); c.height = Math.round(cv.height * sc); var g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(cv, 0, 0, c.width, c.height); }
+    return new Promise(function (ok, no) {
+      if (!c.toBlob) { ok(c.toDataURL('image/png')); return; }
+      c.toBlob(function (b) { if (!b) { no(new Error('could not encode the page picture')); return; } var fr = new FileReader(); fr.onload = function () { ok(String(fr.result)); }; fr.onerror = function () { no(new Error('could not read the page picture')); }; fr.readAsDataURL(b); }, 'image/png');
+    });
+  }
   // pages: array of {canvas()} producers. Returns built structure. onP(pct,label)
   // Time left from the page times of this run. The first page is never counted (it includes the engine's cold start and compilation),
   // nothing is shown before 4 warmed-up pages, and the middle value of the last 8 is used so one slow page does not swing the estimate.
@@ -464,7 +477,7 @@
     onP = function (p, l) { try { if (N0 && N0.keepAlive && Date.now() - kaT > 1500) { kaT = Date.now(); kaOn = true; N0.keepAlive(true, TT('جارٍ تحويل الكتاب', 'Converting the book') + ' · ' + (p || 0) + '%', String(l || '').replace(/ · .*$/, ''), p || 0); } } catch (e) {} if (onP0) onP0(p, l); };
     var kaOff = function () { if (kaOn && N0 && N0.keepAlive) { kaOn = false; try { N0.keepAlive(false, '', '', 0); } catch (e) {} } };
     var durs = [], pend = count, eta = function () { return etaText(durs, pend); };
-    var label = function (i) { return TT('جارٍ قراءة النص من الصفحة ' + i + ' من ' + count, 'Reading text from page ' + i + ' of ' + count) + eta(); };
+    var label = function (i) { return TT('جارٍ قراءة النص من الصفحة ' + i + ' من ' + count, 'Reading text from page ' + i + ' of ' + count) + (aiAvail() ? ' · ' + (useAI ? 'PaddleOCR' : 'Tesseract') : '') + eta(); };
     var ensureWorker = function () { return worker ? Promise.resolve() : makeWorker(langs).then(function (w) { worker = w; }); };
     var tessPage = function (i, cv) {
       return ensureWorker().then(function () { cleanCanvas(cv); return worker.recognize(cv, {}, { blocks: true, text: true }); }).then(function (r) {
@@ -502,8 +515,9 @@
           return once().catch(function () { return once(); }).then(function (md) { if (c2 !== cv) c2.width = c2.height = 1; cv.width = cv.height = 1; return { kind: 'ok', text: md }; }, function (e) { return { kind: 'err', why: whyMsg(e) }; }).then(handleAi(i));
           });
         }
-        var png = canvasPng(enhanceCanvas(cv), 2400); cv.width = cv.height = 1;
-        return window.liDesk.ocrPage(png).then(handleAi(i));
+        // Windows: the clean-up runs in slices (the window stays responsive) and the PNG is encoded off the main thread
+        return enhanceAsync(cv).then(function (ecv) { return canvasPngAsync(ecv, 2400).then(function (png) { ecv.width = ecv.height = 1; if (cv !== ecv) cv.width = cv.height = 1; return png; }); })
+          .then(function (png) { if (cx && cx.stop) throw new Error('cancel'); return window.liDesk.ocrPage(png); }).then(handleAi(i));
       }).then(function () { if (!blankPg) durs.push(Date.now() - tPage); keep(i); return step(i + 1); });
     };
     var handleAi = function (i) {
@@ -512,11 +526,14 @@
           // PaddleOCR failed on this page (after one retry): stop and say why. The pages already read are saved, so it can be resumed.
           // No silent switch to the slower reader.
           if (webAvail()) { var m = TT('فشلت قراءة الصفحة ' + i + ' بمحرك PaddleOCR', 'PaddleOCR failed on page ' + i) + (r && r.why ? ': ' + r.why : '') + TT('. التقدم محفوظ، أعد المحاولة لتكمل من حيث توقفت.', '. Progress is saved; try again to resume.'); try { console.error('[li-ocr] ' + m); } catch (x) {} var er = new Error(m); er.liOcrEngine = true; throw er; }
-          useAI = false; return getCanvas(i).then(function (cv2) { return tessPage(i, cv2); });
+          // Windows: PaddleOCR failed on this page. Stopping (the person pressed stop) is not a failure. Otherwise the person is told and decides; Tesseract starts only after "yes".
+          if (cx && cx.stop) throw new Error('cancel');
+          var wh = r && (r.text || r.why) ? String(r.text || r.why).replace(/\s+/g, ' ').slice(0, 120) : '';
+          return askFallback('فشلت قراءة الصفحة ' + i + ' بمحرك PaddleOCR' + (wh ? ' (' + wh + ')' : ''), 'PaddleOCR failed on page ' + i + (wh ? ' (' + wh + ')' : '')).then(function () { useAI = false; return getCanvas(i).then(function (cv2) { return tessPage(i, cv2); }); });
       };
     };
-    var fin = function () { flushKeep(); kaOff(); var p = worker ? worker.terminate().catch(function () {}) : Promise.resolve(); if (aiAvail()) try { window.liDesk.ocrStop(); } catch (e) {} if (webAvail()) try { window.liPP.stop(); } catch (e) {} return p; };
-    return aiGate(onP).then(function (ok) { useAI = ok; return ok && window.liArFix ? window.liArFix.load().then(function () { return step(1); }) : step(1); }).then(fin, function (e) { try { fin(); } catch (x) {} throw e; }).then(function () { return ocrBuild(all); }).then(function (r) { if (rkey) { try { localStorage.removeItem(rkey); } catch (e) {} } return r; });
+    var fin = function () { flushKeep(); kaOff(); var p = worker ? worker.terminate().catch(function () {}) : Promise.resolve(); if (aiAvail()) { try { window.liDesk.ocrEnd && window.liDesk.ocrEnd(); } catch (e) {} try { window.liDesk.ocrStop(); } catch (e) {} } if (webAvail()) try { window.liPP.stop(); } catch (e) {} return p; };
+    return aiGate(onP).then(function (ok) { useAI = ok; if (ok && aiAvail() && window.liDesk.ocrBegin) { return window.liDesk.ocrBegin().then(function () { return ok; }, function () { return ok; }); } return ok; }).then(function (ok) { return ok && window.liArFix ? window.liArFix.load().then(function () { return step(1); }) : step(1); }).then(fin, function (e) { try { fin(); } catch (x) {} throw e; }).then(function () { return ocrBuild(all); }).then(function (r) { if (rkey) { try { localStorage.removeItem(rkey); } catch (e) {} } return r; });
   }
   var TT = function (a, e) { try { if (typeof window.T === 'function') return window.T(a, e); } catch (x) {} return EN() ? e : a; };
   var EN = function () { try { return typeof LANG !== 'undefined' && LANG !== 'ar'; } catch (e) { return false; } };

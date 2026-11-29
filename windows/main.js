@@ -33,6 +33,7 @@ app.on('window-all-closed', () => { if (!timers.size || quitting) app.quit(); })
 function inside(root, f) { const r = path.relative(path.resolve(root), path.resolve(f)); return r === '' || (!r.startsWith('..' + path.sep) && r !== '..' && !path.isAbsolute(r)); }
 app.whenReady().then(() => {
   Menu.setApplicationMenu(null);
+  reg().then((R) => { try { R.migrate(MODELS()); } catch (e) {} }, () => {}); // High Quality model setting -> Hy-MT3 (old model files are left alone)
   protocol.handle('app', (req) => {
     let p; try { p = decodeURIComponent(new URL(req.url).pathname); } catch (e) { return new Response('', { status: 400 }); }
     if (!p || p === '/') p = '/index.html';
@@ -104,14 +105,14 @@ const diagWait = new Map();
 function getWorker() {
   if (worker) return worker;
   const w = new Worker(path.join(__dirname, 'translator-worker.mjs'), { workerData: { cache: path.join(app.getPath('userData'), 'models'), runner: RUNNER() } });
-  w.on('message', (m) => { if (m.id && diagWait.has(m.id) && (m.kind === 'ok' || m.kind === 'err')) { diagWait.get(m.id)(m); diagWait.delete(m.id); return; } if (m.kind === 'freeocr') return; /* the resource manager (below) already keeps OCR and high-quality translation apart */ if (m.kind === 'lowmem') { try { new Notification({ title: 'Living Ideas', body: 'الذاكرة ممتلئة: نموذج الترجمة ينتظر. أغلق برامج أخرى وسيكمل وحده · Memory is full: the translation model is waiting. Close other programs.', icon: ICON }).show(); } catch (e) {} return; } if (m.kind === 'ctl') { const f = ctlWait.get(m.rid); if (f) { ctlWait.delete(m.rid); f(m); } return; } if (m.kind === 'ok' || m.kind === 'err') { pending.delete(m.id); hqDone(m.id); } toUI(m); });
+  w.on('message', (m) => { if (m.id && diagWait.has(m.id) && (m.kind === 'ok' || m.kind === 'err')) { diagWait.get(m.id)(m); diagWait.delete(m.id); return; } if (m.kind === 'freeocr') return; /* the resource manager (below) already keeps OCR and high-quality translation apart */ if (m.kind === 'lowmem') { try { new Notification({ title: 'Living Ideas', body: 'الذاكرة ممتلئة: نموذج الترجمة ينتظر. أغلق برامج أخرى وسيكمل وحده · Memory is full: the translation model is waiting. Close other programs.', icon: ICON }).show(); } catch (e) {} return; } if (m.kind === 'ctl') { const f = ctlWait.get(m.rid); if (f) { ctlWait.delete(m.rid); f(m); } return; } if (m.kind === 'pairs') { const f = ctlWait.get(m.rid); if (f) { ctlWait.delete(m.rid); f(m); } return; } if (m.kind === 'ok' || m.kind === 'err') { pending.delete(m.id); hqDone(m.id); } toUI(m); });
   const dead = (why) => { if (worker === w) worker = null; toUI({ id: '', kind: 'nomodel', text: why }); pending.forEach((id) => toUI({ id, kind: 'err', text: why })); pending.clear(); hqRel.forEach((r) => { try { r(); } catch (e) {} }); hqRel.clear(); };
   w.on('error', (e) => dead(String((e && e.message) || e).slice(0, 90)));
   w.on('exit', (c) => { if (worker === w) dead('translator stopped (' + c + ')'); });
   worker = w; return w;
 }
 // The person's choices (kept by the program itself, not by a page): local AI translation is the default, the larger model and the internet are options
-// hq = High Quality mode (off by default: Fast mode), acc = larger model variant inside High Quality (off by default), online = internet translation (off)
+// hq = High Quality mode (off by default: Fast mode), acc = old setting, no longer used (Hy-MT3 is the only High Quality model), online = internet translation (off)
 // write through a temporary file; the rename is retried / replaced by a copy if Windows holds the file for a moment; the temporary file never stays behind
 function writeFileSafe(f, data) {
   const t = f + '.tmp'; fs.writeFileSync(t, data); let err = null;
@@ -132,20 +133,31 @@ ipcMain.on('tr:go', (_e, id, text, src, tgt, online, hq, acc) => {
   const send = () => { try { getWorker().postMessage({ id, text: String(text), src, tgt, online: !!online, hq: !!hq, acc: !!acc }); } catch (e) { pending.delete(id); hqDone(id); toUI({ id: '', kind: 'nomodel', text: String((e && e.message) || e).slice(0, 90) }); toUI({ id, kind: 'err', text: 'worker' }); } };
   pending.add(id);
   if (!hq) return send();
-  // High quality (HY-MT 2) needs the memory that PaddleOCR uses: wait for the reader to finish and close it first
+  // High quality (Hy-MT3) needs the memory that PaddleOCR uses: wait for the reader to finish and close it first
   const slot = { cancelled: false }; hqWait.set(id, slot);
   rmEnter('hq').then((rel) => { hqWait.delete(id); if (slot.cancelled) { rel(); pending.delete(id); toUI({ id, kind: 'err', text: 'cancelled' }); return; } hqRel.set(id, rel); send(); });
 });
+// install the translation models of a language (explicit action; the only place where translation models are downloaded)
+ipcMain.on('tr:install', (_e, id, spec) => {
+  const sp = spec || {}, LG = ['ar', 'en', 'fr', 'es', 'it', 'id'], pairs = [];
+  (Array.isArray(sp.pairs) ? sp.pairs : []).forEach((p) => { if (Array.isArray(p) && LG.includes(p[0]) && LG.includes(p[1]) && p[0] !== p[1]) pairs.push([p[0], p[1]]); });
+  if (!pairs.length) return toUI({ id, kind: 'installed', text: 'no valid language pair', failed: true, code: 'langunsup', info: {} });
+  try { getWorker().postMessage({ install: true, id: String(id), pairs, engine: sp.engine === 'marian' ? 'marian' : 'bergamot', refresh: !!sp.refresh }); } catch (e) { toUI({ id, kind: 'installed', text: String((e && e.message) || e).slice(0, 200), failed: true, code: 'installfail', info: {} }); }
+});
+ipcMain.handle('tr:pairs', () => new Promise((ok) => { const rid = ++ctlSeq; ctlWait.set(rid, ok); try { getWorker().postMessage({ info: true, rid }); } catch (e) { ctlWait.delete(rid); return ok({ pairs: [] }); } setTimeout(() => { if (ctlWait.delete(rid)) ok({ pairs: [] }); }, 8000); }));
 // cancel one translation: still waiting for the memory, or already running in the worker
 ipcMain.on('tr:cancel', (_e, id) => { const slot = hqWait.get(id); if (slot) slot.cancelled = true; if (worker) { try { worker.postMessage({ cancel: id }); } catch (e) {} } });
 
-// ---------- resource manager (minimal): the reader (PaddleOCR) and high-quality translation (HY-MT 2) never run together ----------
+// ---------- resource manager (minimal): the reader (PaddleOCR) and high-quality translation (Hy-MT3) never run together ----------
 // On a PC with 8 GB of memory both do not fit. One "owner" at a time; work of the same kind may share. When the other kind asks, it waits for the running work
 // to finish, the previous engine is closed (and we wait until it is closed), and only then the new work starts. Fast translation does not use this (it is small).
 const RM = { owner: null, n: 0, q: [], pumping: false };
 const hqRel = new Map(), hqWait = new Map();
 function hqDone(id) { const r = hqRel.get(id); if (r) { hqRel.delete(id); try { r(); } catch (e) {} } }
-function rmEnter(kind) { return new Promise((ok) => { RM.q.push({ kind, ok }); rmPump(); }); }
+// tag: lets a waiting request be withdrawn (rmCancel). join: a page of OCR work that is already going on may join the running OCR owner even when
+// another kind is waiting in front (otherwise a long conversion would wait for a translation that waits for the conversion).
+function rmEnter(kind, tag, join) { return new Promise((ok) => { RM.q.push({ kind, ok, tag: tag || '', join: !!join }); rmPump(); }); }
+function rmCancel(tag) { const keep = []; for (const h of RM.q) { if (h.tag === tag) h.ok(Object.assign(() => {}, { cancelled: true })); else keep.push(h); } RM.q = keep; }
 async function rmFree(kind) {
   try {
     if (kind === 'ocr') { if (ocrW) await Promise.race([ocrCall({ kind: 'stop' }), new Promise((r) => setTimeout(r, 15000))]); }
@@ -156,6 +168,10 @@ async function rmFree(kind) {
 async function rmPump() {
   if (RM.pumping) return; RM.pumping = true;
   try {
+    for (let again = true; again;) {
+      again = false;
+      for (let i = 0; i < RM.q.length; i++) { const j = RM.q[i]; if (j.join && RM.owner === j.kind && RM.n > 0) { RM.q.splice(i, 1); RM.n++; let d = false; j.ok(() => { if (d) return; d = true; RM.n--; if (RM.n === 0) rmPump(); }); again = true; break; } }
+    }
     while (RM.q.length) {
       const h = RM.q[0];
       if (RM.owner !== h.kind && RM.n > 0) break; // the other kind is still working: wait
@@ -165,7 +181,36 @@ async function rmPump() {
     }
   } finally { RM.pumping = false; }
 }
-const rmRun = async (kind, fn) => { const rel = await rmEnter(kind); try { return await fn(); } finally { rel(); } };
+const rmRun = async (kind, fn, tag, join) => { const rel = await rmEnter(kind, tag, join); if (rel.cancelled) return { kind: 'err', text: 'stopped' }; try { return await fn(); } finally { rel(); } };
+// ---------- long OCR conversions: one reservation for the whole conversion ----------
+// Without it every page asks for the lease separately and a high-quality translation could slip in between two pages: the reader would be closed
+// and loaded again for the next page, over and over. The conversion asks once (ai:ocr:begin) and keeps the reader; a waiting translation gets its turn
+// after a bounded chunk (BATCH.pages pages or BATCH.ms), then the conversion queues again behind it. The reservation ends when the conversion
+// ends or is cancelled (ai:ocr:end / ai:ocr:stop), when the window goes away, and by itself after BATCH.idle ms without a page (a crashed page cannot keep it).
+const BATCH = { rel: null, since: 0, pages: 0, last: 0, timer: null, wc: null, nav: null, maxPages: 15, ms: 180000, idle: 90000 };
+function batchEnd() {
+  const r = BATCH.rel; BATCH.rel = null; clearInterval(BATCH.timer); BATCH.timer = null;
+  if (BATCH.wc && BATCH.nav) { try { BATCH.wc.removeListener('did-start-navigation', BATCH.nav); BATCH.wc.removeListener('destroyed', batchEnd); } catch (e) {} } BATCH.wc = BATCH.nav = null;
+  rmCancel('batch'); if (r) { try { r(); } catch (e) {} }
+}
+async function batchBegin(wc) {
+  if (BATCH.rel) { BATCH.last = Date.now(); return { ok: true }; }
+  const rel = await rmEnter('ocr', 'batch'); if (rel.cancelled) return { ok: false, text: 'stopped' };
+  BATCH.rel = rel; BATCH.since = BATCH.last = Date.now(); BATCH.pages = 0; BATCH.wc = wc;
+  BATCH.timer = setInterval(() => { if (Date.now() - BATCH.last > BATCH.idle) batchEnd(); }, 15000);
+  if (wc) { BATCH.nav = (e) => { if (!e || e.isMainFrame !== false) batchEnd(); }; try { wc.on('did-start-navigation', BATCH.nav); wc.once('destroyed', batchEnd); } catch (e) {} }
+  return { ok: true };
+}
+async function batchTurn() { // before every page of the conversion
+  if (!BATCH.rel) return; BATCH.last = Date.now();
+  if (RM.q.some((h) => h.kind === 'hq') && (BATCH.pages >= BATCH.maxPages || BATCH.last - BATCH.since >= BATCH.ms)) {
+    const r = BATCH.rel; BATCH.rel = null; try { r(); } catch (e) {}
+    const r2 = await rmEnter('ocr', 'batch'); if (r2.cancelled) return; BATCH.rel = r2; BATCH.since = BATCH.last = Date.now(); BATCH.pages = 0;
+  }
+  BATCH.pages++;
+}
+ipcMain.handle('ai:ocr:begin', (e) => batchBegin(e.sender));
+ipcMain.handle('ai:ocr:end', () => { batchEnd(); return { ok: true }; });
 
 // ---------- scanned pages / photos -> text with the local AI model (Arabic + English) ----------
 let ocrW = null; const ocrWait = new Map(); let ocrSeq = 0;
@@ -185,23 +230,23 @@ function ocrCall(msg) {
 }
 ipcMain.handle('ai:ocr:status', () => ocrCall({ kind: 'status' }));
 ipcMain.handle('ai:ocr:prep', () => rmRun('ocr', () => ocrCall({ kind: 'prep' })));
-ipcMain.handle('ai:ocr:page', (_e, image, lang) => rmRun('ocr', () => ocrCall({ kind: 'page', image: String(image), lang: lang ? String(lang) : '' })));
-ipcMain.handle('ai:ocr:lines', (_e, image, lang) => rmRun('ocr', () => ocrCall({ kind: 'page', image: String(image), lang: lang ? String(lang) : '', rows: true })));
+ipcMain.handle('ai:ocr:page', async (_e, image, lang) => { await batchTurn(); return rmRun('ocr', () => ocrCall({ kind: 'page', image: String(image), lang: lang ? String(lang) : '' }), 'ocrpage', true); });
+ipcMain.handle('ai:ocr:lines', (_e, image, lang) => rmRun('ocr', () => ocrCall({ kind: 'page', image: String(image), lang: lang ? String(lang) : '', rows: true }), 'ocrpage', true));
 // "Test translation": translates one sentence with the model in use and reports exactly what happened (which model, how long, or why it failed)
-const diagCall = (id, acc) => new Promise((ok) => { diagWait.set(id, ok); setTimeout(() => { if (diagWait.has(id)) { diagWait.delete(id); ok({ kind: 'err', text: 'no answer after 5 minutes' }); } }, 300000); try { getWorker().postMessage({ id, text: 'The book is on the table.', src: 'en', tgt: 'ar', online: false, hq: !!acc, acc: !!acc }); } catch (e) { diagWait.delete(id); ok({ kind: 'err', text: String((e && e.message) || e) }); } });
-ipcMain.handle('ai:diag', async (_e, acc) => {
+const diagCall = (id) => new Promise((ok) => { diagWait.set(id, ok); setTimeout(() => { if (diagWait.has(id)) { diagWait.delete(id); ok({ kind: 'err', text: 'no answer after 5 minutes' }); } }, 300000); try { getWorker().postMessage({ id, text: 'The book is on the table.', src: 'en', tgt: 'ar', online: false, hq: true }); } catch (e) { diagWait.delete(id); ok({ kind: 'err', text: String((e && e.message) || e) }); } });
+ipcMain.handle('ai:diag', async () => { // always the High Quality model (Hy-MT3)
   const out = { ok: false };
   try {
     const R = await reg(), cache = MODELS(), m = R.resolve(cache, 'translate'), r = R.load(cache);
     out.active = r.active.translate; out.model = m.name || m.id; try { out.mb = Math.round(fs.statSync(m.model).size / 1048576); } catch (e) { out.mb = 0; }
     out.freeMB = Math.round(os.freemem() / 1048576); out.totalMB = Math.round(os.totalmem() / 1048576);
     const id = 'diag' + Date.now(), t0 = Date.now();
-    const res = await (acc ? rmRun('hq', () => diagCall(id, acc)) : diagCall(id, acc));
+    const res = await rmRun('hq', () => diagCall(id));
     out.ms = Date.now() - t0; out.ok = res.kind === 'ok'; out.text = String(res.text || '').slice(0, 200); out.engine = String(res.eng || res.engine || '').slice(0, 120);
   } catch (e) { out.text = String((e && e.message) || e).slice(0, 200); }
   return out;
 });
-ipcMain.handle('ai:ocr:stop', () => ocrCall({ kind: 'stop' }));
+ipcMain.handle('ai:ocr:stop', () => { batchEnd(); rmCancel('ocrpage'); return ocrCall({ kind: 'stop' }); });
 
 
 // ---------- the list of local AI models (catalog + added from this computer), settings, downloads, resources ----------
@@ -260,7 +305,7 @@ async function aiVerify(id) {
   if (!m || !m.files) return { ok: false };
   const d = { state: 'verifying', pct: 0, ctl: {}, err: '' }; dls.set(id, d); let bad = false;
   try {
-    for (const f of m.files) { const p = path.join(E.llamaDir(MODELS()), f.name); if (!E.fileOk(p, f.bytes) || (f.sha256 && !E.shaOk(await E.sha256(p), f.sha256))) { bad = true; try { fs.rmSync(p, { force: true }); } catch (e) {} } }
+    for (const f of m.files) { const p = path.join(E.llamaDir(MODELS()), f.name); if (!E.fileOk(p, f.bytes) || (f.sha256 && !E.shaOk(await E.sha256(p), f.sha256))) { bad = true; try { fs.rmSync(p, { force: true }); fs.rmSync(p + '.ok', { force: true }); } catch (e) {} } else if (m.mark) { try { fs.writeFileSync(p + '.ok', JSON.stringify({ bytes: fs.statSync(p).size, at: Date.now() })); } catch (e) {} } }
   } finally { dls.delete(id); }
   if (bad) freeServers();
   return { ok: !bad, bad };
@@ -315,6 +360,7 @@ async function aiAddPP0(paths) {
   } catch (e) { return { ok: false, text: String((e && e.message) || e).slice(0, 120) }; }
 }
 async function aiAdd(kind) {
+  if (kind !== 'ocr') return { ok: false, text: 'hq-fixed' }; // High Quality translation uses Hy-MT3 only: no other translation model can be added
   try {
     const pick = async (title) => { const r = await dialog.showOpenDialog(win, { title, properties: ['openFile'], filters: [{ name: 'GGUF model', extensions: ['gguf'] }] }); return r.canceled || !r.filePaths[0] ? null : r.filePaths[0]; };
     const isOcr = kind === 'ocr';
@@ -331,12 +377,21 @@ async function aiRemove(id) {
     const d = E.llamaDir(MODELS());
     for (const f of m.files) {
       const shared = R.CATALOG.some((o) => o.id !== id && o.files.some((x) => x.name === f.name) && E.fileOk(path.join(d, o.files[0].name), o.files[0].bytes));
-      if (!shared) { for (let i = 0; i < 20; i++) { try { fs.rmSync(path.join(d, f.name), { force: true }); } catch (e) {} if (!fs.existsSync(path.join(d, f.name))) break; await new Promise((r) => setTimeout(r, 500)); } }
+      if (!shared) { try { fs.rmSync(path.join(d, f.name + '.ok'), { force: true }); } catch (e) {} for (let i = 0; i < 20; i++) { try { fs.rmSync(path.join(d, f.name), { force: true }); } catch (e) {} if (!fs.existsSync(path.join(d, f.name))) break; await new Promise((r) => setTimeout(r, 500)); } }
     }
   } else r.custom = r.custom.filter((x) => x.id !== id);
-  Object.keys(r.active).forEach((k) => { if (r.active[k] === id) r.active[k] = k === 'translate' ? 'hymt2' : 'ppocr'; });
+  Object.keys(r.active).forEach((k) => { if (r.active[k] === id) r.active[k] = k === 'translate' ? 'hymt3' : 'ppocr'; });
   R.save(MODELS(), r); return { ok: true };
 }
+// Older High Quality model files (HY-MT 1.5 / HY-MT 2 / PLaMo): listed, and deleted ONLY when the person asks and Hy-MT3 is installed and checked.
+ipcMain.handle('ai:legacy', async () => { const R = await reg(), m = R.resolveId(MODELS(), R.HQ_ID); return { have3: R.have(MODELS(), m), files: R.legacyFound(MODELS()) }; });
+ipcMain.handle('ai:legacyclean', async () => {
+  const R = await reg(), E = await eng(), m = R.resolveId(MODELS(), R.HQ_ID);
+  if (!R.have(MODELS(), m)) return { ok: false, text: 'hymt3-missing' };
+  const f = m.files[0], p = path.join(E.llamaDir(MODELS()), f.name); if (!E.shaOk(await E.sha256(p), f.sha256)) return { ok: false, text: 'hymt3-bad' }; // re-check right before deleting anything
+  let n = 0; for (const x of R.legacyFound(MODELS())) { try { fs.rmSync(path.join(E.llamaDir(MODELS()), x.name), { force: true }); n++; } catch (e) {} }
+  return { ok: true, n };
+});
 ipcMain.handle('ai:list', async () => (await aiState()).models);
 ipcMain.handle('ai:state', () => aiState());
 ipcMain.handle('ai:select', (_e, k, id) => aiSelect(k, id));
@@ -367,7 +422,7 @@ if (process.env.LI_SMOKE) {
       await wait(5000);
       const info = await win.webContents.executeJavaScript("(async()=>{const s=await window.api.state();return {books:s.books.length,desk:!!window.liDesk,platform:window.api.platform,pdfjs:(await fetch('/pdfjs/pdf.min.js')).status}})()");
       res.info = info;
-      await aiSelect('translate', 'hymt'); // the 3.19 checks run on the previous model (this also proves going back works); the new one is compared in smoke-pp.js
+      await aiSelect('translate', 'hymt3');
       const jobs = [['\u0645\u0631\u062d\u0628\u0627 \u0628\u0643\u0645 \u0641\u064a \u0647\u0630\u0627 \u0627\u0644\u0643\u062a\u0627\u0628 \u0627\u0644\u062c\u0645\u064a\u0644.', 'ar', 'en'], ['Reading is a conversation across time.', 'en', 'ar'], ['Reading is a conversation across time.', 'en', 'id'], ['Le livre est sur la table.', 'fr', 'ar']];
       let ok = info.books > 0 && info.desk && info.platform === 'win32' && info.pdfjs === 200, n = 0;
       for (const [text, src, tgt] of jobs) {

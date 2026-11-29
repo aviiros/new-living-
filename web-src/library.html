@@ -891,7 +891,45 @@ function NN(n){return Number(n).toLocaleString(LANG==='ar'?'ar-EG':'en-US',{useG
 function aiDlg(msg){var D=window.liDesk;if(!D||!D.aiState)return;aiMsg=msg||'';window.__aiOpen=true;aiHold=false;aiLastHtml='';aiPoll();clearInterval(aiTimer);
   aiTimer=setInterval(function(){var m=$('#modal');if(!window.__aiOpen||!m||!m.classList.contains('on')){clearInterval(aiTimer);window.__aiOpen=false;return}if(!aiHold)aiPoll()},1500);
   $('#box').onclick=aiClick}
-function aiPoll(){window.liDesk.aiState().then(function(s){aiS=s;aiDraw()},function(){})}
+var aiLeg=null;
+var TXL={ar:['ملفات نماذج الترجمة القديمة','هذه الملفات لم تعد مستخدمة (نحو {mb} ميجابايت). الترجمة عالية الجودة تعمل الآن بنموذج Hy-MT3 فقط.','حذف الملفات القديمة','حذف الملفات القديمة؟','سيتم حذف ملفات النماذج القديمة فقط بعد التأكد من سلامة Hy-MT3. لا يمكن التراجع.','تم حذف الملفات القديمة.','لم يُحذف شيء: ملف Hy-MT3 غير مثبّت أو غير سليم.','تبقى الملفات القديمة إلى أن يُثبَّت Hy-MT3 وتُفحص سلامته.'],
+ en:['Old translation model files','These files are no longer used (about {mb} MB). High Quality translation now uses Hy-MT3 only.','Delete old files','Delete the old files?','The old model files are deleted only after Hy-MT3 is checked and intact. This cannot be undone.','The old files were deleted.','Nothing was deleted: the Hy-MT3 file is not installed or not intact.','The old files stay until Hy-MT3 is installed and checked.'],
+ fr:['Anciens fichiers de modèles de traduction','Ces fichiers ne sont plus utilisés (environ {mb} Mo). La traduction haute qualité n’utilise plus que Hy-MT3.','Supprimer les anciens fichiers','Supprimer les anciens fichiers ?','Les anciens fichiers ne sont supprimés qu’après vérification de Hy-MT3. Action irréversible.','Les anciens fichiers ont été supprimés.','Rien n’a été supprimé : le fichier Hy-MT3 n’est pas installé ou n’est pas intact.','Les anciens fichiers sont conservés jusqu’à l’installation et la vérification de Hy-MT3.'],
+ es:['Archivos antiguos de modelos de traducción','Estos archivos ya no se usan (unos {mb} MB). La traducción de alta calidad usa solo Hy-MT3.','Eliminar archivos antiguos','¿Eliminar los archivos antiguos?','Los archivos antiguos solo se eliminan tras comprobar que Hy-MT3 está intacto. No se puede deshacer.','Se eliminaron los archivos antiguos.','No se eliminó nada: el archivo de Hy-MT3 no está instalado o no está intacto.','Los archivos antiguos se conservan hasta que Hy-MT3 esté instalado y comprobado.'],
+ it:['Vecchi file dei modelli di traduzione','Questi file non sono più usati (circa {mb} MB). La traduzione ad alta qualità usa solo Hy-MT3.','Elimina i vecchi file','Eliminare i vecchi file?','I vecchi file vengono eliminati solo dopo aver verificato Hy-MT3. Non si può annullare.','I vecchi file sono stati eliminati.','Non è stato eliminato nulla: il file di Hy-MT3 non è installato o non è integro.','I vecchi file restano finché Hy-MT3 non è installato e verificato.'],
+ id:['File model terjemahan lama','File ini tidak dipakai lagi (sekitar {mb} MB). Terjemahan berkualitas tinggi kini hanya memakai Hy-MT3.','Hapus file lama','Hapus file lama?','File lama baru dihapus setelah Hy-MT3 diperiksa dan utuh. Tidak dapat dibatalkan.','File lama telah dihapus.','Tidak ada yang dihapus: file Hy-MT3 belum terpasang atau tidak utuh.','File lama dipertahankan sampai Hy-MT3 terpasang dan diperiksa.']};
+function tl(i){var a=TXL[LANG]||TXL.en;return a[i]}
+function aiLegacyHtml(){if(!aiLeg||!aiLeg.files||!aiLeg.files.length)return '';var mb=aiLeg.files.reduce(function(a,f){return a+f.mb},0);
+  return '<div class="aigh">'+esc(tl(0))+'</div><p class="ainote">'+esc(tl(1).replace('{mb}',NN(mb)))+'<br>'+esc(aiLeg.have3?'':tl(7))+'</p>'+(aiLeg.have3?'<button class="srow" data-ai="legclean">'+esc(tl(2))+'<small>›</small></button>':'')}
+function aiPoll(){var D=window.liDesk;if(D.aiLegacy)D.aiLegacy().then(function(r){aiLeg=r},function(){});D.aiState().then(function(s){aiS=s;
+  if(D.pairInfo)D.pairInfo().then(function(r){pkInfo=(r&&r.pairs)||[];aiDraw()},function(){aiDraw()});else aiDraw()},function(){})}
+// ---- translation language packs for Fast mode (Windows): the only place where translation models are downloaded, and only when the person presses Install
+var pkInfo=[],pkRun=null,pkSeq=0,PKL=['ar','fr','es','it','id'];
+var TXW={ar:['حزم لغات الترجمة السريعة','تُثبَّت الحزمة مرة واحدة بوجود الإنترنت، ثم تعمل الترجمة السريعة دون إنترنت. الإنجليزية محور: الترجمة بين لغتين غير الإنجليزية تمر عبرها وتكون أقل دقة.','مثبّتة','غير مثبّتة','تثبيت','إلغاء','جارٍ التثبيت… ','فشل: ','نحو ',' ميجابايت','عبر الإنجليزية','المحرك البديل (Marian، أكبر حجمًا)'],
+en:['Fast translation language packs','A pack is installed once while online, then Fast translation works without internet. English is the hub: a pair that does not include English goes through it and is less accurate.','Installed','Not installed','Install','Cancel','Installing… ','Failed: ','about ',' MB','through English','Alternative engine (Marian, larger)'],
+fr:['Packs de langues pour la traduction rapide','Un pack s’installe une fois avec Internet, puis la traduction rapide fonctionne hors ligne. L’anglais sert de pivot : une paire sans l’anglais passe par lui et est moins précise.','Installé','Non installé','Installer','Annuler','Installation… ','Échec : ','environ ',' Mo','via l’anglais','Moteur alternatif (Marian, plus volumineux)'],
+es:['Paquetes de idiomas para traducción rápida','Un paquete se instala una vez con Internet y luego la traducción rápida funciona sin conexión. El inglés es el eje: un par sin inglés pasa por él y es menos preciso.','Instalado','No instalado','Instalar','Cancelar','Instalando… ','Error: ','unos ',' MB','a través del inglés','Motor alternativo (Marian, más grande)'],
+it:['Pacchetti lingua per la traduzione veloce','Un pacchetto si installa una volta con Internet, poi la traduzione veloce funziona offline. L’inglese è il perno: una coppia senza inglese passa da esso ed è meno precisa.','Installato','Non installato','Installa','Annulla','Installazione… ','Errore: ','circa ',' MB','tramite l’inglese','Motore alternativo (Marian, più grande)'],
+id:['Paket bahasa terjemahan cepat','Paket dipasang sekali saat online, lalu terjemahan cepat berjalan tanpa internet. Bahasa Inggris adalah poros: pasangan tanpa Inggris melewatinya dan kurang akurat.','Terpasang','Belum terpasang','Pasang','Batal','Memasang… ','Gagal: ','sekitar ',' MB','melalui Inggris','Mesin alternatif (Marian, lebih besar)']};
+function pkLang(l){var n=LANGS.filter(function(x){return x[0]===l})[0];return n?n[1]:l}
+function pkState(l){ // installed = both directions with English can be translated offline by a local engine
+  var a=pkInfo.filter(function(p){return p.src===l&&p.tgt==='en'})[0],b=pkInfo.filter(function(p){return p.src==='en'&&p.tgt===l})[0];
+  var ok=!!(a&&b&&a.usable&&b.usable),mb=0;[a,b].forEach(function(p){if(p&&!p.usable&&p.bergamot)mb+=p.bergamot.mb||0});return {ok:ok,mb:mb||70}}
+window.__liInstall=function(e){
+  if(!pkRun||String(e.id)!==pkRun.id)return;
+  if(e.kind==='install'){pkRun.pct=e.text;pkRun.pair=e.pair}
+  else if(e.kind==='installed'){var r=pkRun;pkRun=null;
+    if(e.failed&&e.text==='cancelled')aiMsg='';
+    else if(e.failed)aiMsg=(TXW[LANG]||TXW.en)[7]+(window.__liLoc&&window.__liLoc(e.code,e.info)||String(e.text).slice(0,120));
+    else aiMsg=''}
+  aiLastHtml='';aiPoll()};
+function aiPacks(){
+  var t=TXW[LANG]||TXW.en,h='<div class="sh">'+t[0]+'</div><p class="ainote">'+t[1]+'</p>';
+  PKL.forEach(function(l){var st=pkState(l),run=pkRun&&pkRun.lang===l,busy=!!pkRun;
+    var stx=run?t[6]+(pkRun.pct||''):(st.ok?t[2]:t[3]+' · '+t[8]+NN(st.mb)+t[9]);
+    var b=run?'<button class="chip" data-ai="pkx">'+t[5]+'</button>':(!st.ok?'<button class="chip"'+(busy?' disabled':'')+' data-ai="pk" data-l="'+l+'" data-e="bergamot">'+t[4]+'</button><button class="chip"'+(busy?' disabled':'')+' data-ai="pk" data-l="'+l+'" data-e="marian" title="'+esc(t[11])+'">Marian</button>':'');
+    h+='<div class="airow"><div class="ainf"><b>'+esc(pkLang(l))+' ⇄ '+esc(pkLang('en'))+'</b><small>'+stx+'</small></div><div class="aibt">'+b+'</div></div>'});
+  return h}
 function aiStateLab(st){var m={working:T('يعمل','Working'),ready:T('جاهز','Ready'),loading:T('يتم تحميله','Loading'),paused:T('متوقف مؤقتًا','Paused'),stopped:T('متوقف (الذاكرة حرة، ويُحمَّل من جديد عند الحاجة)','Stopped (memory is free; it loads again when needed)')};return m[st]||m.stopped}
 function aiLine(l,v){return '<div class="ailn"><b>'+l+'</b> '+v+'</div>'}
 function aiStatsHtml(kind,st,sys){if(!st)return '';
@@ -944,7 +982,7 @@ function aiSec(kind,title,s){
   var h='<div class="sh">'+title+'</div>';
   if(inst.length)h+='<div class="aigh">'+T('مثبّت','Installed')+'</div>'+inst.map(function(m){return aiRow(m,s)}).join('');
   if(av.length)h+='<div class="aigh">'+T('متاح للتنزيل','Available to download')+'</div>'+av.map(function(m){return aiRow(m,s)}).join('');
-  return h+'<button class="srow" data-ai="add" data-k="'+kind+'">'+T('إضافة نموذج من هذا الجهاز…','Add a model from this computer…')+'<small>›</small></button>'+(kind==='ocr'?'<p class="ainote">'+T('في نماذج القراءة تختار ملفين: النموذج ثم ملف الرؤية الخاص به.','For reading models you choose two files: the model, then its vision file.')+'</p><button class="srow" data-ai="addpp" data-k="ocr">'+T('إضافة مجلد نموذج PaddleOCR…','Add a PaddleOCR model folder…')+'<small>›</small></button><p class="ainote">'+T('مجلد PaddleOCR يحتوي الملفين inference.onnx وinference.yml. يمكنك اختيار مجلد المتعرف ومجلد الكشف معًا.','A PaddleOCR folder holds inference.onnx and inference.yml. You can choose the recognizer folder and the detector folder together.')+'</p>':'')}
+  return h+(kind==='translate'?'':'<button class="srow" data-ai="add" data-k="'+kind+'">'+T('إضافة نموذج من هذا الجهاز…','Add a model from this computer…')+'<small>›</small></button>'+(kind==='ocr'?'<p class="ainote">'+T('في نماذج القراءة تختار ملفين: النموذج ثم ملف الرؤية الخاص به.','For reading models you choose two files: the model, then its vision file.')+'</p><button class="srow" data-ai="addpp" data-k="ocr">'+T('إضافة مجلد نموذج PaddleOCR…','Add a PaddleOCR model folder…')+'<small>›</small></button><p class="ainote">'+T('مجلد PaddleOCR يحتوي الملفين inference.onnx وinference.yml. يمكنك اختيار مجلد المتعرف ومجلد الكشف معًا.','A PaddleOCR folder holds inference.onnx and inference.yml. You can choose the recognizer folder and the detector folder together.')+'</p>':''))}
 function aiDraw(){var s=aiS;if(!s||!window.__aiOpen)return;var on=true;try{on=localStorage.getItem('li-ai-ocr2')!=='0'}catch(e){}
   var se=s.settings||{},sy=s.sys||{},idle=[1,5,10,30,0];
   var chip=function(a,v,cur,l){return '<button class="chip'+(String(cur)===String(v)?' on':'')+'" data-ai="'+a+'" data-v="'+v+'">'+l+'</button>'};
@@ -952,7 +990,7 @@ function aiDraw(){var s=aiS;if(!s||!window.__aiOpen)return;var on=true;try{on=lo
    +'<p class="ainote">'+T('هذا الجهاز: '+NN(sy.cores)+' أنوية · '+NN(sy.ramMB)+' ميجابايت ذاكرة ('+NN(sy.freeMB)+' ميجابايت حرة)','This PC: '+NN(sy.cores)+' cores · '+NN(sy.ramMB)+' MB memory ('+NN(sy.freeMB)+' MB free)')+'<br>'
    +(sy.limiter?T('حد المعالج: '+NN(se.cpu==='light'?50:70)+'٪ تفرضه ويندوز','CPU limit: '+NN(se.cpu==='light'?50:70)+' % enforced by Windows'):T('حد المعالج غير مفعّل في هذه النسخة (ملف المحدِّد غير موجود)','CPU limit is not enforced in this build (the limiter file is missing)'))+'</p>'
    +(aiMsg?'<p class="ainote" style="color:var(--acc)">'+esc(aiMsg)+'</p>':'')
-   +aiSec('translate',T('الترجمة','Translation'),s)+aiSec('ocr',T('قراءة الصفحات الممسوحة','Reading scanned pages'),s)
+   +aiPacks()+aiSec('translate',T('الترجمة','Translation'),s)+aiLegacyHtml()+aiSec('ocr',T('قراءة الصفحات الممسوحة','Reading scanned pages'),s)
    +'<button class="srow" data-ai="ocr">'+T('استخدام الذكاء الاصطناعي المحلي لقراءة الصفحات الممسوحة','Use local AI for reading scanned pages')+'<small>'+(on?T('مفعّل','On'):T('متوقف','Off'))+'</small></button>'
    +'<div class="sh">'+T('الذاكرة والمعالج','Memory and processor')+'</div><div class="ainote">'+T('تفريغ الذاكرة بعد الخمول','Free the memory after being idle')+'</div><div class="chips">'+idle.map(function(v){return chip('idle',v,se.idleMin,v?T(NN(v)+' دقيقة',NN(v)+' min'):T('أبدًا','Never'))}).join('')+'</div>'
    +'<div class="ainote">'+T('استهلاك المعالج','Processor use')+'</div><div class="chips">'+chip('cpu','auto',se.cpu||'auto',T('تلقائي (حتى '+NN(70)+'٪)','Automatic (up to '+NN(70)+' %)'))+chip('cpu','light',se.cpu,T('خفيف (حتى '+NN(50)+'٪)','Light (up to '+NN(50)+' %)'))+'</div>'
@@ -964,6 +1002,10 @@ function aiDraw(){var s=aiS;if(!s||!window.__aiOpen)return;var on=true;try{on=lo
   $('#box').scrollTop=a;if($('#sheet'))$('#sheet').scrollTop=b;if(mo)mo.scrollTop=c}
 function aiClick(e){var D=window.liDesk,bt=e.target.closest('[data-ai]');if(!bt||bt.disabled)return;var k=bt.dataset.ai,id=bt.dataset.id,kind=bt.dataset.k,say=function(m){aiMsg=m||'';aiLastHtml='';aiPoll()};
   if(k==='det'){aiOpenSet[id]=!aiOpenSet[id];aiLastHtml='';aiDraw()}
+  else if(k==='pk'&&!pkRun){var l=bt.dataset.l,e=bt.dataset.e==='marian'?'marian':'bergamot',iid='pk'+(++pkSeq);pkRun={id:iid,lang:l,pct:'',pair:''};
+    D.installPairs(iid,{pairs:[[l,'en'],['en',l]],engine:e,refresh:e==='bergamot'});say('')}
+  else if(k==='pkx'&&pkRun){D.cancelTranslate(pkRun.id);say('')}
+  else if(k==='legclean'){aiHold=true;window.__liAsk(tl(3),tl(4)).then(function(y){if(!y){aiHold=false;say('');return}D.aiLegacyClean().then(function(r){aiHold=false;aiLeg=null;say(r&&r.ok?tl(5):tl(6))},function(){aiHold=false;say(tl(6))})})}
   else if(k==='use')D.aiSelect(kind,id).then(function(){say('')});
   else if(k==='dl')D.aiDl(id).then(function(){say('')});
   else if(k==='dlpause')D.aiDlPause(id).then(function(){say('')});
