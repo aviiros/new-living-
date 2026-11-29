@@ -258,7 +258,7 @@ async function aiStart(ctl) {
   aiLoading = true;
   try {
     let srv = null; // declared first: the exit callback can run before startServer returns
-    srv = await E.startServer(exe, ['-m', m.model, '-t', String(E.threads()), '-c', String(HY_CTX)], () => { if (aiSrv === srv) { ai = null; aiSrv = null; } }, { ctl, runner: runnerPath(), name: m.name, kind: 'translate', cap: () => R.capOf(workerData.cache), idleMs: () => R.idleMsOf(workerData.cache), onIdle: (s) => { aiLast = Object.assign(s.stats(), { state: 'stopped', name: m.name }); if (aiSrv === s) { ai = null; aiSrv = null; } } });
+    srv = await E.startServer(exe, ['-m', m.model, '-t', String(E.threads()), '-c', String(HY_CTX), '--jinja'], () => { if (aiSrv === srv) { ai = null; aiSrv = null; } }, { ctl, runner: runnerPath(), name: m.name, kind: 'translate', cap: () => R.capOf(workerData.cache), idleMs: () => R.idleMsOf(workerData.cache), onIdle: (s) => { aiLast = Object.assign(s.stats(), { state: 'stopped', name: m.name }); if (aiSrv === s) { ai = null; aiSrv = null; } } });
     if (ctl.stopped) { try { srv.kill(); } catch (e) {} throw cancelErr(); }
     aiSrv = srv; srv.mname = m.name; post('', 'ready'); return srv;
   } finally { aiLoading = false; }

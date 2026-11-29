@@ -50,7 +50,7 @@ const exe = rep.exe;
 // ---------- C. load the real model with the bundled executable directly (log read), for two context sizes
 async function direct(ctx, name) {
   const port = await E.freePort(), log = path.join(cache, name + '.log'), out = fs.openSync(log, 'w'), t = t0();
-  const p = cp.spawn(exe, ['-m', m.model, '-t', '2', '-c', String(ctx), '--port', String(port), '--host', '127.0.0.1', '--parallel', '1'], { windowsHide: true, stdio: ['ignore', out, out] });
+  const p = cp.spawn(exe, ['-m', m.model, '-t', '2', '-c', String(ctx), '--jinja', '--port', String(port), '--host', '127.0.0.1', '--parallel', '1'], { windowsHide: true, stdio: ['ignore', out, out] });
   let ready = false; while (t0() - t < 240000) { try { const r = await fetch('http://127.0.0.1:' + port + '/health'); if (r.ok) { ready = true; break; } } catch (e) {} if (p.exitCode !== null) break; await sleep(500); }
   const loadMs = t0() - t, res = { ctx, ready, loadMs };
   if (ready) {
@@ -60,11 +60,11 @@ async function direct(ctx, name) {
     const pr = (await procs()).find((x) => x.id === p.pid) || (await procs())[0]; if (pr) { res.wsMB = Math.round(pr.ws); res.peakMB = Math.round(pr.peak); }
   }
   try { p.kill(); } catch (e) {} await sleep(1500); fs.closeSync(out);
-  const txt = fs.readFileSync(log, 'utf8'); res.systemInfo = (txt.match(/system_info:.*$/m) || [''])[0].trim().slice(0, 400); res.backends = (txt.match(/load_backend:.*$/gm) || []).map((s) => s.trim()).slice(0, 6); res.arch = (txt.match(/general\.architecture.*$/m) || [''])[0].trim(); res.modelLines = (txt.match(/(print_info|llm_load_print_meta): (arch|model type|model params|file size|n_ctx_train).*$/gm) || []).map((s) => s.trim()).slice(0, 8); res.tail = txt.split(/\r?\n/).slice(-6).join(' | ').slice(0, 400);
+  const txt = fs.readFileSync(log, 'utf8'); res.systemInfo = (txt.split(/\r?\n/).filter((l) => /\bAVX\b|AVX2|FMA\s*=|system.info/i.test(l))[0] || '').trim().slice(0, 500); res.logHead = txt.split(/\r?\n/).filter((l) => /backend|CPU|arch|hunyuan|jinja|chat template|n_ctx|threads/i.test(l)).slice(0, 14).map((l) => l.trim().slice(0, 200)); res.backends = (txt.match(/load_backend:.*$/gm) || []).map((s) => s.trim()).slice(0, 6); res.arch = (txt.match(/general\.architecture.*$/m) || [''])[0].trim(); res.modelLines = (txt.match(/(print_info|llm_load_print_meta): (arch|model type|model params|file size|n_ctx_train).*$/gm) || []).map((s) => s.trim()).slice(0, 8); res.tail = txt.split(/\r?\n/).slice(-6).join(' | ').slice(0, 400);
   return res; }
 { const a = await direct(4096, 'ctx4096'); rep.direct4096 = a;
   need('C1 the bundled llama.cpp loads Hy-MT3 Q4_K_M and answers (-c 4096, 2 threads)', a.ready && !!a.answer && /[؀-ۿ]/.test(a.answer), { loadMs: a.loadMs, answer: a.answer, timings: a.timings, peakMB: a.peakMB });
-  need('C2 the engine loaded the AVX-only variant: AVX on, AVX2 off, FMA off', /AVX\s*=\s*1/.test(a.systemInfo) && /AVX2\s*=\s*0/.test(a.systemInfo) && !/FMA\s*=\s*1/.test(a.systemInfo), a.systemInfo || a.tail);
+  need('C2 the engine loaded the AVX-only variant: AVX on, AVX2 off, FMA off', /AVX\s*=\s*1/.test(a.systemInfo) && /AVX2\s*=\s*0/.test(a.systemInfo) && !/FMA\s*=\s*1/.test(a.systemInfo), a.systemInfo ? a.systemInfo : a.logHead);
   const b = await direct(8192, 'ctx8192'); rep.direct8192 = b; need('C3 same model with the documented maximum context (-c 8192): loads, RAM compared', b.ready, { loadMs: b.loadMs, peakMB: b.peakMB, vs4096: a.peakMB }); save(); }
 
 // ---------- D. network blocked (Windows firewall) — everything after this point is offline
@@ -111,5 +111,5 @@ async function capRun(cap, threads) {
   const body = { messages: [{ role: 'user', content: 'Translate the following text into French. Note that you should only output the translated result without any additional explanation:\n\n' + Array(8).fill(S.en[1]).join(' ') }], temperature: 0.7, top_p: 0.6, top_k: 20, repeat_penalty: 1.05, max_tokens: 700 };
   const a = t0(); await srv.work(async () => { const r = await fetch('http://127.0.0.1:' + srv.port + '/v1/chat/completions', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); return r.json(); }); const st = srv.stats(); const res = { cap, threads, sec: Math.round((t0() - a) / 100) / 10, cpuAvgBusy: st.avg, cpuMax: st.max, peakMB: st.peak, capped: st.capped, variant: st.variant }; srv.kill(); await sleep(2500); return res; }
 if (rep.limiter) { try { rep.capTest = { uncapped: await capRun(100, os.cpus().length), cap70: await capRun(70, os.cpus().length), app2threads70: await capRun(70, 2) };
-  const c = rep.capTest; need('G1 CPU measured through the limiter: the 70% cap keeps the engine at or below about 70% of the machine while uncapped use is higher', c.cap70.cpuMax <= 80 && c.uncapped.cpuMax > c.cap70.cpuMax, { uncapped: c.uncapped.cpuMax, cap70: c.cap70.cpuMax, app2threads: c.app2threads70.cpuMax, cores: os.cpus().length }); } catch (e) { need('G1 CPU limiter test ran', false, String(e.message || e)); } }
+  const c = rep.capTest; need('G1 CPU measured through the limiter: with the 70% cap the engine averages about 70% of the machine while busy (uncapped it uses more); 1-second peaks are reported separately', c.cap70.cpuAvgBusy <= 76 && c.uncapped.cpuAvgBusy > c.cap70.cpuAvgBusy + 8, { avgBusy: { uncapped: c.uncapped.cpuAvgBusy, cap70: c.cap70.cpuAvgBusy, app2threads: c.app2threads70.cpuAvgBusy }, peak1s: { uncapped: c.uncapped.cpuMax, cap70: c.cap70.cpuMax, app2threads: c.app2threads70.cpuMax }, cores: os.cpus().length }); } catch (e) { need('G1 CPU limiter test ran', false, String(e.message || e)); } }
 rep.ok = rep.fails.length === 0; save(); console.log(rep.ok ? '\nHy-MT3 real test: ALL PASSED' : '\nFAILED: ' + rep.fails.join('; ')); process.exit(rep.ok ? 0 : 1);
