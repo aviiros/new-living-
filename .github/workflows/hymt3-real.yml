@@ -25,6 +25,7 @@ jobs:
         run: node scripts/hymt3-real.mjs
       - name: Remove the firewall rules
         if: always()
+        continue-on-error: true
         shell: pwsh
         run: |
           netsh advfirewall firewall delete rule name=li-block-node

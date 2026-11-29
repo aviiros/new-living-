@@ -2,9 +2,9 @@
 // Uses the real model file from the official repository, the real llama.cpp build the app bundles, the app's own downloader,
 // worker and CPU limiter. It does NOT run on the user's Sandy Bridge PC: the runner CPU is newer, so AVX-only is tested by letting
 // ONLY the engine's AVX-only (sandybridge) variant load. Speed/RAM numbers are of the runner, not of an i5-2400.
-import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import cp from 'node:child_process'; import { Worker } from 'node:worker_threads'; import { fileURLToPath } from 'node:url';
+import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import cp from 'node:child_process'; import { Worker } from 'node:worker_threads'; import { fileURLToPath, pathToFileURL } from 'node:url';
 const HERE = path.dirname(fileURLToPath(import.meta.url)), ROOT = path.join(HERE, '..'); process.env.LI_TEST = process.env.LI_TEST || '0';
-const E = await import(path.join(ROOT, 'windows/ai-engine.mjs')), R = await import(path.join(ROOT, 'windows/ai-registry.mjs'));
+const E = await import(pathToFileURL(path.join(ROOT, 'windows/ai-engine.mjs')).href), R = await import(pathToFileURL(path.join(ROOT, 'windows/ai-registry.mjs')).href);
 const cache = path.join(process.env.RUNNER_TEMP || os.tmpdir(), 'hy3real'), OUT = process.env.OUT || 'hymt3-real.json', RUNNER = process.env.LI_RUNNER || path.join(ROOT, 'windows/native/li-runner.exe');
 const rep = { when: new Date().toISOString(), host: { cpu: os.cpus()[0].model, logical: os.cpus().length, ramMB: Math.round(os.totalmem() / 1048576), platform: os.platform(), node: process.version }, steps: {}, fails: [] };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms)); const t0 = () => Date.now();
