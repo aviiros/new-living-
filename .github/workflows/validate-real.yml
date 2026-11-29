@@ -1,0 +1,49 @@
+name: Validation on Windows (real engines, CPU limiter)
+# Manual validation jobs. Real Bergamot / Marian models (installed through the app's install flow, then used with the network blocked)
+# and the CPU limiter measured from outside. They run on a GitHub Windows machine, not on the user's PC.
+on:
+  workflow_dispatch:
+  push:
+    branches: [tmp-validate]
+jobs:
+  engines:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - name: Install the translation packages of the app (no Electron)
+        working-directory: windows
+        shell: bash
+        run: |
+          for i in 1 2 3; do npm install --omit=dev --no-audit --no-fund && exit 0; echo retry $i; sleep 15; done; exit 1
+      - name: Real Bergamot and Marian test
+        shell: bash
+        run: node scripts/engines-real.mjs
+      - name: Remove the firewall rule
+        if: always()
+        continue-on-error: true
+        shell: pwsh
+        run: netsh advfirewall firewall delete rule name=li-eng-block
+      - name: Report
+        if: always()
+        shell: bash
+        run: if [ -f engines-real.json ]; then echo '=====REPORT====='; cat engines-real.json; fi
+  limiter:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - name: Build the CPU limiter
+        shell: bash
+        run: gcc -O2 -municode -o windows/native/li-runner.exe windows/native/li-runner.c -lpsapi
+      - name: Measure the limiter from outside
+        shell: bash
+        run: node scripts/limiter-window.mjs
+      - name: Report
+        if: always()
+        shell: bash
+        run: if [ -f limiter-window.json ]; then echo '=====REPORT====='; cat limiter-window.json; fi
