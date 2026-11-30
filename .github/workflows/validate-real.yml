@@ -54,5 +54,5 @@ jobs:
           mkdir p && cd p && npm init -y >/dev/null && npm i @browsermt/bergamot-translator@0.4.9 --no-audit --no-fund >/dev/null 2>&1
           echo '=====PKG====='
           F=node_modules/@browsermt/bergamot-translator
-          grep -n "cacheSize\|workers\|unload\|deleteTranslationModel\|hasTranslationModel\|loadTranslationModel\|evict\|maxMem\|INITIAL_MEMORY\|MAXIMUM_MEMORY" $F/translator.js $F/worker/translator-worker.js | head -60
-          ls -la $F/worker
+          sed -n 525,540p $F/translator.js
+          sed -n 255,330p $F/worker/translator-worker.js
