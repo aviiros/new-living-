@@ -11,7 +11,7 @@ const rep = { when: new Date().toISOString(), cpu: os.cpus()[0].model.trim(), lo
 const need = (n, c, x) => { console.log((c ? 'ok   ' : 'FAIL ') + n + (x !== undefined ? '  ' + JSON.stringify(x).slice(0, 500) : '')); if (!c) rep.fails.push(n); rep[n] = x === undefined ? !!c : x; };
 const save = () => fs.writeFileSync(OUT, JSON.stringify(rep, null, 1));
 const S = 'Reading is the road to knowledge, and knowledge is the road to freedom. A good book is a friend who never betrays.';
-function spawnW(cache) { const w = new Worker(path.join(ROOT, 'windows/translator-worker.mjs'), { workerData: { cache, runner: RUNNER }, env: Object.assign({}, process.env) }); const msgs = []; w.on('message', (x) => { x.__t = now(); msgs.push(x); }); w.on('error', (e) => msgs.push({ kind: 'worker-error', text: String(e && e.stack || e) }));
+function spawnW(cache, runner = RUNNER) { const w = new Worker(path.join(ROOT, 'windows/translator-worker.mjs'), { workerData: { cache, runner }, env: Object.assign({}, process.env) }); const msgs = []; w.on('message', (x) => { x.__t = now(); msgs.push(x); }); w.on('error', (e) => msgs.push({ kind: 'worker-error', text: String(e && e.stack || e) }));
   const o = { w, msgs, send: (x) => w.postMessage(x), until: async (fn, ms) => { const t = now(); while (now() - t < ms) { const f = msgs.find(fn); if (f) return f; await sleep(50); } return null; } };
   o.ask = async (id, text, src, tgt) => { const t0 = now(); o.send({ id, text, src, tgt }); const r = await o.until((x) => x.id === id && (x.kind === 'ok' || x.kind === 'err'), 240000); return { r, ms: now() - t0 }; };
   o.mem = async () => { const id = 'm' + Math.random(); o.send({ memreport: true, rid: id }); return o.until((x) => x.kind === 'memreport' && x.rid === id, 30000); }; return o; }
@@ -23,15 +23,16 @@ function stats(pts) { const f = (t) => { let lo = 0, hi = pts.length - 1; if (t 
 
 if (!fs.existsSync(RUNNER)) { need('li-runner.exe exists', false); save(); process.exit(1); }
 const LONG = Array(12).fill(S).join('\n');
-for (const [eng, dir] of [['marian', 'marian'], ['bergamot', 'bergamot']]) for (const cap of [70, 50]) {
+for (const [eng, dir, cap] of [['marian', 'marian', 70], ['marian', 'marian', 50], ['marian', 'marian', 0], ['bergamot', 'bergamot', 70]]) {
   const cache = path.join(base, dir); const r0 = R.load(cache); r0.settings = Object.assign({}, r0.settings, { cpu: cap === 50 ? 'light' : 'normal' }); R.save(cache, r0);
-  const t = spawnW(cache); const first = await t.ask('w', S, 'en', 'fr'); const m = await t.mem(); const pid = m && m.hostPid;
+  const t = spawnW(cache, cap === 0 ? '' : RUNNER); // cap 0 = no limiter at all (comparison: what the same helper uses when nothing limits it) const first = await t.ask('w', S, 'en', 'fr'); const m = await t.mem(); const pid = m && m.hostPid;
   need(eng + ' cap ' + cap + ': translation answered through the helper process', first.r && first.r.kind === 'ok' && !!pid && pid !== process.pid && !!m.hostRunning, { pid, mainPid: process.pid, answer: first.r && String(first.r.text).slice(0, 40), cap: m && m.hostStats && m.hostStats.cap, capped: m && m.hostStats && m.hostStats.capped });
   const sp = sampler(pid); const cpu0 = process.cpuUsage(); const T0 = now(); let n = 0;
   while (now() - T0 < 30000) { const x = await t.ask('l' + n++, LONG, 'en', 'fr'); if (!(x.r && x.r.kind === 'ok')) { rep.fails.push(eng + ' translation failed during load: ' + JSON.stringify(x.r).slice(0, 200)); break; } }
   const cpu1 = process.cpuUsage(cpu0); sp.stop(); await sleep(300); const st = stats(sp.pts), mm = await t.mem();
   const run = { engine: eng, cap, requests: n, helper: st, mainProcessCpuPct: Math.round((cpu1.user + cpu1.system) / 1000 / (now() - T0) / ncpu * 1000) / 10, runnerStats: mm && mm.hostStats, helperRssMB: mm && mm.host && mm.host.rssMB }; rep.runs.push(run); console.log(JSON.stringify(run)); save();
   need(eng + ' cap ' + cap + ': the helper process is the one that computes (the app process stays below 25 % of what the helper uses)', st.wholePct > 5 && run.mainProcessCpuPct < Math.max(5, st.wholePct * 0.25), { helperPct: st.wholePct, mainPct: run.mainProcessCpuPct });
+  if (cap === 0) { rep.uncappedMarianPct = st.wholePct; t.send({ hostkill: true }); await t.w.terminate(); await sleep(500); continue; }
   need(eng + ' cap ' + cap + ': helper whole-run average within the cap', st.wholePct <= cap + 3, { avg: st.wholePct, cap });
   need(eng + ' cap ' + cap + ': helper use over 5 s windows within the cap + 5', st.windows['5s'] <= cap + 5, st.windows);
   if (cap === 70) { // hard cancel: the helper is closed, computing stops, the next translation starts a fresh helper

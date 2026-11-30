@@ -3,7 +3,7 @@
 // earlier tests cannot inflate the numbers. The worker is a thread of this process, so process RSS is the memory the app's translator really holds.
 // GitHub runner, not the user's PC.
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import { Worker } from 'node:worker_threads'; import { fileURLToPath } from 'node:url';
-const HERE = path.dirname(fileURLToPath(import.meta.url)), ROOT = path.join(HERE, '..'), OUT = process.env.OUT || 'memory-real.json';
+const HERE = path.dirname(fileURLToPath(import.meta.url)), ROOT = path.join(HERE, '..'), MODE = process.env.MODE === 'host' ? 'host' : 'inproc', RUNNER = process.env.LI_RUNNER || path.join(ROOT, 'windows/native/li-runner.exe'), OUT = process.env.OUT || 'memory-real-' + MODE + '.json';
 const base = path.join(process.env.RUNNER_TEMP || os.tmpdir(), 'engreal'); const sleep = (ms) => new Promise((r) => setTimeout(r, ms)); const now = () => Date.now();
 const rep = { mode: MODE === 'host' ? 'helper process under li-runner (the shipping configuration): RSS = RSS of the helper process' : 'engines inside this process: RSS = RSS of the whole process', when: new Date().toISOString(), cpu: os.cpus()[0].model.trim(), totalMemMB: Math.round(os.totalmem() / 1048576), fails: [], marian: {}, bergamot: {} };
 const need = (n, c, x) => { console.log((c ? 'ok   ' : 'FAIL ') + n + (x !== undefined ? '  ' + JSON.stringify(x).slice(0, 400) : '')); if (!c) rep.fails.push(n); };
