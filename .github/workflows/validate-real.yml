@@ -16,13 +16,24 @@ jobs:
         shell: bash
         run: |
           for i in 1 2 3; do npm install --omit=dev --no-audit --no-fund && exit 0; echo retry $i; sleep 15; done; exit 1
+      - name: Build the CPU limiter
+        shell: bash
+        run: gcc -O2 -Wall -municode -o windows/native/li-runner.exe windows/native/li-runner.c -lpsapi -lwinmm
       - name: Real Bergamot and Marian test
         shell: bash
         run: node scripts/engines-real.mjs
-      - name: Real memory test (one model resident, switching pairs)
+      - name: Real memory test, engines inside one process (old layout, for comparison)
         if: always()
         shell: bash
-        run: node scripts/memory-real.mjs
+        run: MODE=inproc node scripts/memory-real.mjs
+      - name: Real memory test, helper process under the limiter (shipping layout)
+        if: always()
+        shell: bash
+        run: MODE=host node scripts/memory-real.mjs
+      - name: Real test of the limited helper process (CPU from outside, cancel)
+        if: always()
+        shell: bash
+        run: node scripts/fast-host-real.mjs
       - name: Remove the firewall rule
         if: always()
         continue-on-error: true
@@ -33,7 +44,8 @@ jobs:
         shell: bash
         run: |
           if [ -f engines-real.json ]; then echo '=====REPORT====='; cat engines-real.json; fi
-          if [ -f memory-real.json ]; then echo '=====MEMORY====='; cat memory-real.json; fi
+          for m in inproc host; do if [ -f memory-real-$m.json ]; then echo "=====MEMORY-$m====="; cat memory-real-$m.json; fi; done
+          if [ -f fast-host-real.json ]; then echo '=====FASTHOST====='; cat fast-host-real.json; fi
   limiter:
     runs-on: windows-latest
     timeout-minutes: 20

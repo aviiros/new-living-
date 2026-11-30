@@ -14,6 +14,7 @@ let tf = null; const pipes = new Map();
 const post = (id, kind, text, engine, extra) => parentPort.postMessage(Object.assign({ id, kind, text: text == null ? '' : String(text), engine: engine || '' }, extra || {}));
 // an error with a machine-readable code (the window shows it in the person's own language) and details
 const coded = (code, text, info) => { const e = new Error(text); e.code = code; e.info = info || {}; return e; };
+const ROLE = workerData.role || 'main'; // 'main' = the translator the app talks to; 'engine' = the same file running inside the limited helper process (see fastHost)
 const TEST = process.env.LI_TEST === '1'; // automatic tests only: stand-in model sources and a network guard. Never set in the real app.
 if (TEST && process.env.LI_NONET === '1') { // any connection to another computer is refused and written to a log, so a test can prove none was tried
   const logNet = (w) => { try { if (process.env.LI_NET_LOG) fs.appendFileSync(process.env.LI_NET_LOG, w + '\n'); } catch (e) {} };
@@ -23,6 +24,9 @@ if (TEST && process.env.LI_NONET === '1') { // any connection to another compute
 }
 const why = (e) => String((e && e.message) || e || 'error').slice(0, 400);
 // cancel support: the person (or the resource manager) can cancel one translation by its id
+// Marian and Bergamot do their heavy computing (ONNX / WASM threads) in a SEPARATE process that starts under the CPU limiter, so the limit really covers them
+// (before, they ran inside the app's own process, outside the limit). Tests use the in-process engines unless LI_FAST_PROC=1; LI_FAST_INPROC=1 forces the old way.
+const FASTPROC = ROLE === 'main' && (TEST ? process.env.LI_FAST_PROC === '1' : process.env.LI_FAST_INPROC !== '1');
 const cancelledIds = new Set(), live = new Map();
 const cancelErr = () => { const e = new Error('cancelled'); e.cancelled = true; return e; };
 const chk = (id) => { if (id && cancelledIds.has(id)) throw cancelErr(); };
@@ -85,6 +89,39 @@ function pipe(a, b) {
   next.catch(() => { if (mPipe === next) { mPipe = null; mKey = ''; pipes.clear(); } });
   return next;
 }
+// ---- the helper process for Marian and Bergamot (started on first use, under the CPU limiter; closed after HOST_IDLE_MS without use or when a translation is cancelled)
+const HOST_IDLE_MS = Number(process.env.LI_HOST_IDLE_MS) || 600000;
+let host = null, hostStarting = null;
+async function getHost() {
+  if (host) return host;
+  if (!hostStarting) hostStarting = (async () => {
+    const token = crypto.randomBytes(12).toString('hex'), dir = path.dirname(fileURLToPath(import.meta.url));
+    const srv = await E.startServer(process.execPath, [path.join(dir, 'translator-proc.mjs')], () => { if (host === srv) host = null; }, {
+      runner: workerData.runner || '', env: { ELECTRON_RUN_AS_NODE: '1', LI_TOKEN: token, LI_WD: JSON.stringify({ cache: workerData.cache, runner: '' }), LI_TEST: process.env.LI_TEST || '', LI_BERG_SRC: process.env.LI_BERG_SRC || '', LI_BERG_V: process.env.LI_BERG_V || '' },
+      cap: () => R.capOf(workerData.cache), name: 'translate-fast', kind: 'translate', noVariant: true, engine: 'fast', idleMs: () => HOST_IDLE_MS, onIdle: () => { if (host && host.token === token) host = null; } });
+    srv.token = token; host = srv; return srv;
+  })().finally(() => { hostStarting = null; });
+  return hostStarting;
+}
+export async function hostCall(pathname, body) { const h = await getHost(); const r = await fetch('http://127.0.0.1:' + h.port + pathname, { method: 'POST', headers: { 'x-token': h.token, 'content-type': 'application/json' }, body: JSON.stringify(body || {}) }); return r.json(); }
+async function remotePiece(kind, a, b, text, id) {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const h = await getHost(); chk(id);
+    const ac = live.get(id), stop = () => { try { h.kill(); } catch (e) {} if (host === h) host = null; }; // cancelled while the piece runs: the helper process is closed, which stops the computing at once
+    if (ac) ac.signal.addEventListener('abort', stop, { once: true });
+    try {
+      const r = await h.work(() => fetch('http://127.0.0.1:' + h.port + '/piece', { method: 'POST', headers: { 'x-token': h.token, 'content-type': 'application/json' }, body: JSON.stringify({ kind, a, b, text }), signal: ac ? ac.signal : undefined }));
+      const j = await r.json();
+      if (j.ok) return j.text;
+      throw j.code ? coded(j.code, j.text, j.info) : new Error(j.text || 'engine failed');
+    } catch (e) {
+      if (id && cancelledIds.has(id)) throw cancelErr();
+      if (e && e.code && !/^ECONN|^UND_ERR/.test(String(e.code))) throw e;
+      if (attempt === 0 && !(e && e.code === 'ETIMEDOUT')) { if (host === h) host = null; try { h.kill(); } catch (x) {} continue; } // the helper process stopped by itself: start it again once
+      throw e;
+    } finally { if (ac) ac.signal.removeEventListener('abort', stop); }
+  }
+}
 // Installing one Marian model (only from the install request, never from translating): the one place where the library may use the network.
 async function installMarian(a, b, onP) {
   const k = a + '-' + b, t = await lib();
@@ -100,14 +137,19 @@ function pieces(text) {
   if (cur) out.push(cur);
   return out;
 }
-function hop(text, a, b, id) { const run = mLock.then(() => hopRun(text, a, b, id)); mLock = run.catch(() => {}); return run; }
+function hop(text, a, b, id) { return hopRun(text, a, b, id); }
+// one piece through the Marian model of this pair (one at a time: a model is never released while a piece is running with it)
+async function marianPieceLocal(a, b, s) {
+  const p = await pipe(a, b), pre = a === 'en' && b === 'ar' ? '>>ara<< ' : ''; let t = '';
+  for (const nb of [2, 1, 4]) { const r = await p(pre + s, { max_new_tokens: 400, num_beams: nb }); t = ((r && r[0] && r[0].translation_text) || '').trim(); if (t) break; }
+  return t;
+}
+function marianPieceLocked(a, b, s) { const run = mLock.then(() => marianPieceLocal(a, b, s)); mLock = run.catch(() => {}); return run; }
 async function hopRun(text, a, b, id) {
-  chk(id);
-  const p = await pipe(a, b), pre = a === 'en' && b === 'ar' ? '>>ara<< ' : '', out = [];
+  chk(id); const out = [];
   for (const s of pieces(text)) {
-    chk(id); // cancel is honoured between pieces (a piece already running in the ONNX engine cannot be interrupted)
-    let t = '';
-    for (const nb of [2, 1, 4]) { const r = await p(pre + s, { max_new_tokens: 400, num_beams: nb }); t = ((r && r[0] && r[0].translation_text) || '').trim(); if (t) break; }
+    chk(id); // cancel is honoured between pieces; a piece that is running in the helper process is stopped by closing that process (see remotePiece)
+    const t = FASTPROC ? await remotePiece('marian', a, b, s, id) : await marianPieceLocked(a, b, s);
     out.push(t || s);
   }
   return out.join(' ');
@@ -210,16 +252,18 @@ async function bergamot() {
   return berg;
 }
 // legs: [[from,to]] (direct) or [[from,'en'],['en',to]] (the deliberate route through English); each leg is translated with its own model
+async function bergPieceLocal(a, b, part) {
+  await bergRecycle(a + '>' + b);
+  const t = await limit(bergamot(), 180000, 'bergamot load'); bergLoaded.add(a + '>' + b); bergBusy++;
+  try { const r = await limit(t.translate({ from: a, to: b, text: part, html: false, qualityScores: false }), 60000, 'bergamot translate'); return ((r && r.target && r.target.text) || '').trim(); }
+  finally { bergBusy--; }
+}
 async function viaBergamot(text, legs, id) {
   let cur = text;
   for (const [a, b] of legs) {
-    await bergRecycle(a + '>' + b);
-    const t = await limit(bergamot(), 180000, 'bergamot load'); bergLoaded.add(a + '>' + b); bergBusy++;
-    try {
     const out = [];
-    for (const part of cur.split(/\n+/)) { if (!part.trim()) continue; chk(id); const r = await limit(t.translate({ from: a, to: b, text: part, html: false, qualityScores: false }), 60000, 'bergamot translate'); out.push(((r && r.target && r.target.text) || '').trim()); }
+    for (const part of cur.split(/\n+/)) { if (!part.trim()) continue; chk(id); out.push(FASTPROC ? await remotePiece('bergamot', a, b, part, id) : await bergPieceLocal(a, b, part)); }
     cur = out.join('\n'); if (!cur.trim()) throw new Error('empty result from the Bergamot model ' + a + '>' + b);
-    } finally { bergBusy--; }
   }
   return cur;
 }
@@ -438,6 +482,12 @@ async function go(m) {
 let chain = Promise.resolve();
 const enqueue = (m) => { queuedIds.add(m.id); chain = chain.then(() => go(m)).catch((e) => { try { post(m.id, 'err', why(e)); } catch (x) {} }); };
 parentPort.on('message', (m) => {
+  if (m.piece) { // engine role: one piece for Marian or Bergamot
+    (async () => { try { const t = m.piece.kind === 'marian' ? await marianPieceLocked(m.piece.a, m.piece.b, m.piece.text) : await bergPieceLocal(m.piece.a, m.piece.b, m.piece.text); parentPort.postMessage({ rid: m.rid, ok: true, text: t }); }
+      catch (e) { parentPort.postMessage({ rid: m.rid, ok: false, code: (e && e.code) || '', text: why(e), info: (e && e.info) || {} }); } })(); return; }
+  if (m.memreport && FASTPROC) { (async () => { const u = process.memoryUsage(); let h = null; try { h = host ? await hostCall('/mem') : null; } catch (e) {} parentPort.postMessage({ kind: 'memreport', rid: m.rid, rssMB: Math.round(u.rss / 1048576), host: h, hostRunning: !!host, marian: h ? h.marian : '', bergamot: h ? h.bergamot : 0, hostPid: host ? (host.cpid || host.proc.pid) : 0, hostStats: host ? host.stats() : null }); })(); return; }
+  if (m.freemodels && FASTPROC) { (async () => { try { if (host) await hostCall('/free'); } catch (e) {} parentPort.postMessage({ kind: 'memfreed', rid: m.rid }); })(); return; }
+  if (m.hostkill) { if (host) { try { host.kill(); } catch (e) {} host = null; } return; }
   if (m.memreport) { const u = process.memoryUsage(); parentPort.postMessage({ kind: 'memreport', rid: m.rid, rssMB: Math.round(u.rss / 1048576), heapMB: Math.round(u.heapUsed / 1048576), externalMB: Math.round(u.external / 1048576), marian: mKey, bergamot: bergLoaded.size }); return; }
   if (m.freemodels) { (async () => { try { await mLock; await marianRelease(); await bergRelease(); } catch (e) {} parentPort.postMessage({ kind: 'memfreed', rid: m.rid }); })(); return; }
   if (m.ctl) { if (m.ctl === 'pause' && aiSrv) aiSrv.pause(); else if (m.ctl === 'resume' && aiSrv) aiSrv.resume(); else if (m.ctl === 'unload') { if (aiSrv && aiSrv.busy) return parentPort.postMessage({ kind: 'ctl', rid: m.rid, busy: true }); aiStopLocked().then(() => parentPort.postMessage({ kind: 'ctl', rid: m.rid, stats: aiStats() })); return; } parentPort.postMessage({ kind: 'ctl', rid: m.rid, stats: aiStats() }); return; }

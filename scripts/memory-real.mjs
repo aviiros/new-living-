@@ -5,14 +5,15 @@
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import { Worker } from 'node:worker_threads'; import { fileURLToPath } from 'node:url';
 const HERE = path.dirname(fileURLToPath(import.meta.url)), ROOT = path.join(HERE, '..'), OUT = process.env.OUT || 'memory-real.json';
 const base = path.join(process.env.RUNNER_TEMP || os.tmpdir(), 'engreal'); const sleep = (ms) => new Promise((r) => setTimeout(r, ms)); const now = () => Date.now();
-const rep = { when: new Date().toISOString(), cpu: os.cpus()[0].model.trim(), totalMemMB: Math.round(os.totalmem() / 1048576), fails: [], marian: {}, bergamot: {} };
+const rep = { mode: MODE === 'host' ? 'helper process under li-runner (the shipping configuration): RSS = RSS of the helper process' : 'engines inside this process: RSS = RSS of the whole process', when: new Date().toISOString(), cpu: os.cpus()[0].model.trim(), totalMemMB: Math.round(os.totalmem() / 1048576), fails: [], marian: {}, bergamot: {} };
 const need = (n, c, x) => { console.log((c ? 'ok   ' : 'FAIL ') + n + (x !== undefined ? '  ' + JSON.stringify(x).slice(0, 400) : '')); if (!c) rep.fails.push(n); };
 const save = () => fs.writeFileSync(OUT, JSON.stringify(rep, null, 1));
-const rss = () => Math.round(process.memoryUsage().rss / 1048576);
+let hostRss = 0, cur = null; const rss = () => MODE === 'host' ? hostRss : Math.round(process.memoryUsage().rss / 1048576);
+let pollBusy = false; setInterval(async () => { if (MODE !== 'host' || !cur || pollBusy) return; pollBusy = true; try { const m = await cur.mem(); if (m && m.host && m.host.rssMB) hostRss = m.host.rssMB; else if (m && !m.hostRunning) hostRss = 0; } catch (e) {} pollBusy = false; }, 150).unref();
 const S = { en: 'Reading is the road to knowledge, and knowledge is the road to freedom.', ar: 'القراءة طريق المعرفة، والمعرفة طريق الحرية.', fr: 'La lecture est le chemin de la connaissance, et la connaissance est le chemin de la liberté.', es: 'La lectura es el camino del conocimiento, y el conocimiento es el camino de la libertad.', it: 'La lettura è la via della conoscenza, e la conoscenza è la via della libertà.', id: 'Membaca adalah jalan menuju pengetahuan, dan pengetahuan adalah jalan menuju kebebasan.' };
 let series = []; setInterval(() => series.push([now(), rss()]), 40).unref();
 const maxIn = (a, b) => { let m = 0; for (const [t, r] of series) if (t >= a && t <= b) m = Math.max(m, r); return m; };
-function spawnW(cache) { const w = new Worker(path.join(ROOT, 'windows/translator-worker.mjs'), { workerData: { cache, runner: '' }, env: Object.assign({}, process.env) }); const msgs = []; w.on('message', (x) => { x.__t = now(); msgs.push(x); }); w.on('error', (e) => msgs.push({ kind: 'worker-error', text: String(e && e.stack || e), __t: now() }));
+function spawnW(cache) { const w = new Worker(path.join(ROOT, 'windows/translator-worker.mjs'), { workerData: { cache, runner: MODE === 'host' ? RUNNER : '' }, env: Object.assign({}, process.env) }); const msgs = []; w.on('message', (x) => { x.__t = now(); msgs.push(x); }); w.on('error', (e) => msgs.push({ kind: 'worker-error', text: String(e && e.stack || e), __t: now() }));
   const o = { w, msgs, send: (x) => w.postMessage(x), until: async (fn, ms) => { const t = now(); while (now() - t < ms) { const f = msgs.find(fn); if (f) return f; await sleep(50); } return null; } };
   o.ask = async (id, text, src, tgt) => { const t0 = now(); o.send({ id, text, src, tgt }); const r = await o.until((x) => x.id === id && (x.kind === 'ok' || x.kind === 'err'), 240000); return { r, t0, t1: now() }; };
   o.mem = async () => { const id = 'm' + Math.random(); o.send({ memreport: true, rid: id }); return o.until((x) => x.kind === 'memreport' && x.rid === id, 20000); };
@@ -22,8 +23,8 @@ const X = ['ar', 'fr', 'es', 'it', 'id'], DIRECT = X.flatMap((l) => [[l, 'en'], 
 const MARIAN = DIRECT.concat([['fr', 'es'], ['es', 'fr'], ['es', 'it'], ['it', 'fr'], ['it', 'es']]);
 
 async function engineTest(name, cache, pairs, limitPeakMB) {
-  const R = rep[name]; const t = spawnW(cache); await sleep(1500); const st = {}; R.stages = st;
-  const b = await t.mem(); await sleep(500); st.beforeLoading = { rssMB: rss(), worker: b && b.rssMB };
+  const R = rep[name]; const t = spawnW(cache); cur = t; hostRss = 0; await sleep(1500); const st = {}; R.stages = st;
+  const b = await t.mem(); await sleep(500); st.beforeLoading = { rssMB: rss(), appProcessMB: b && b.rssMB, note: MODE === 'host' ? 'the helper process is not started yet (0); appProcessMB is the app translator process' : '' };
   // first pair: loading and translating are told apart by the worker's own 'prep' / 'ready' events
   const [a0, b0] = pairs[0]; series = []; const { r, t0, t1 } = await t.ask('first', S[a0], a0, b0);
   const prep = t.msgs.find((x) => x.kind === 'prep'), ready = t.msgs.find((x) => x.kind === 'ready');
