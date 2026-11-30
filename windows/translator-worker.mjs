@@ -92,6 +92,7 @@ async function hop(text, a, b, id) {
   chk(id);
   const p = await pipe(a, b), pre = a === 'en' && b === 'ar' ? '>>ara<< ' : '', out = [];
   for (const s of pieces(text)) {
+    chk(id); // cancel is honoured between pieces (a piece already running in the ONNX engine cannot be interrupted)
     let t = '';
     for (const nb of [2, 1, 4]) { const r = await p(pre + s, { max_new_tokens: 400, num_beams: nb }); t = ((r && r[0] && r[0].translation_text) || '').trim(); if (t) break; }
     out.push(t || s);
