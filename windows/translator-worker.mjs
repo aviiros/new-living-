@@ -60,18 +60,30 @@ function marianState(a, b) {
   for (const f of Object.keys(rec.files)) { let sz = -1; try { sz = fs.statSync(path.join(workerData.cache, f)).size; } catch (e) {} if (sz !== rec.files[f]) return { ok: false, why: sz < 0 ? 'missing' : 'corrupt', file: f, mb: 80 }; }
   return { ok: true };
 }
+// Marian life cycle: ONE model is resident at a time (the real run on Windows showed 15 resident models using about 6.5 GB).
+// Before another pair is loaded the resident one is released (dispose = the ONNX session and its buffers are freed). Pairs are used one at a time (mLock),
+// so a model is never released while a translation is running with it. A failed load leaves nothing resident and is reported as an error: no other engine is tried here.
+let mKey = '', mPipe = null, mLock = Promise.resolve();
+async function marianRelease() {
+  const p = mPipe; mPipe = null; mKey = ''; pipes.clear();
+  if (p) { try { const q = await p; if (q && q.dispose) await q.dispose(); } catch (e) {} }
+  if (global.gc) { try { global.gc(); } catch (e) {} }
+}
 function pipe(a, b) {
   const k = a + '-' + b;
-  if (!pipes.has(k)) {
-    pipes.set(k, (async () => {
-      const st = marianState(a, b);
-      if (!st.ok) throw coded(st.why === 'corrupt' ? 'corrupt' : 'missing', 'Marian model ' + a + '>' + b + (st.why === 'corrupt' ? ' is damaged or incomplete (' + st.file + ')' : ' is not installed'), { engine: 'marian', legs: [[a, b]] });
-      const t = await lib(); post('', 'prep');
-      try { const p = await t.pipeline('translation', 'Xenova/opus-mt-' + k, { dtype: 'q8', local_files_only: true }); post('', 'ready'); return p; } // local_files_only: this call can never use the network
-      catch (e) { const m = why(e), miss = /local_files_only|not found locally/i.test(m); throw coded(miss ? 'missing' : 'corrupt', 'Marian model ' + a + '>' + b + (miss ? ' is not complete on this computer: ' : ' could not be loaded: ') + m, { engine: 'marian', legs: [[a, b]] }); }
-    })().catch((e) => { pipes.delete(k); throw e; }));
-  }
-  return pipes.get(k);
+  if (mKey === k && mPipe) return mPipe;
+  const prev = mPipe;
+  const next = (async () => {
+    if (prev) await marianRelease(); // the previous pair first (freed before the new one is read)
+    const st = marianState(a, b);
+    if (!st.ok) throw coded(st.why === 'corrupt' ? 'corrupt' : 'missing', 'Marian model ' + a + '>' + b + (st.why === 'corrupt' ? ' is damaged or incomplete (' + st.file + ')' : ' is not installed'), { engine: 'marian', legs: [[a, b]] });
+    const t = await lib(); post('', 'prep');
+    try { const p = await t.pipeline('translation', 'Xenova/opus-mt-' + k, { dtype: 'q8', local_files_only: true }); post('', 'ready'); return p; } // local_files_only: this call can never use the network
+    catch (e) { const m = why(e), miss = /local_files_only|not found locally/i.test(m); throw coded(miss ? 'missing' : 'corrupt', 'Marian model ' + a + '>' + b + (miss ? ' is not complete on this computer: ' : ' could not be loaded: ') + m, { engine: 'marian', legs: [[a, b]] }); }
+  })();
+  mKey = k; mPipe = next; pipes.set(k, next);
+  next.catch(() => { if (mPipe === next) { mPipe = null; mKey = ''; pipes.clear(); } });
+  return next;
 }
 // Installing one Marian model (only from the install request, never from translating): the one place where the library may use the network.
 async function installMarian(a, b, onP) {
@@ -88,7 +100,8 @@ function pieces(text) {
   if (cur) out.push(cur);
   return out;
 }
-async function hop(text, a, b, id) {
+function hop(text, a, b, id) { const run = mLock.then(() => hopRun(text, a, b, id)); mLock = run.catch(() => {}); return run; }
+async function hopRun(text, a, b, id) {
   chk(id);
   const p = await pipe(a, b), pre = a === 'en' && b === 'ar' ? '>>ara<< ' : '', out = [];
   for (const s of pieces(text)) {
@@ -154,6 +167,7 @@ async function bergRecycle(key) {
   const old = berg; berg = null; bergLoaded = new Set();
   try { const t = await old; await t.delete(); } catch (e) {}
 }
+async function bergRelease() { const old = berg; berg = null; bergLoaded = new Set(); try { const t = await old; if (t && t.delete) await t.delete(); } catch (e) {} }
 async function bergamot() {
   if (bergBad) throw new Error(bergWhy || 'bergamot unavailable');
   if (!berg) berg = (async () => {
@@ -380,9 +394,9 @@ function runInstall(m) {
         const onP = (p) => post(id, 'install', Math.round((i + p / 100) * 100 / pairs.length) + '%', '', { pair: a + '>' + b });
         if (engine === 'marian') { if (!MARIAN_DIRECT.has(a + '>' + b)) throw coded('nopair', 'Marian has no model for ' + a + '>' + b, { engine: 'marian', src: a, tgt: b }); await installMarian(a, b, onP); }
         else await installBerg(a, b, ctl, onP, !!m.refresh && i === 0);
-        i++; pipes.delete(a + '-' + b);
+        i++; if (mKey === a + '-' + b) mLock = mLock.then(marianRelease, marianRelease);
       }
-      berg = null; // the loaded translator was built from the old list: build it again when needed
+      bergRelease(); // the loaded translator was built from the old list: build it again when needed
       post(id, 'installed', 'ok', engine);
     } catch (e) { post(id, 'installed', e && e.cancelled || (e && /paused/.test(String(e.message))) ? 'cancelled' : why(e), engine, { failed: true, code: e && e.code || 'installfail', info: e && e.info || {} }); }
     finally { installCtl.delete(id); }
@@ -424,6 +438,8 @@ async function go(m) {
 let chain = Promise.resolve();
 const enqueue = (m) => { queuedIds.add(m.id); chain = chain.then(() => go(m)).catch((e) => { try { post(m.id, 'err', why(e)); } catch (x) {} }); };
 parentPort.on('message', (m) => {
+  if (m.memreport) { const u = process.memoryUsage(); parentPort.postMessage({ kind: 'memreport', rid: m.rid, rssMB: Math.round(u.rss / 1048576), heapMB: Math.round(u.heapUsed / 1048576), externalMB: Math.round(u.external / 1048576), marian: mKey, bergamot: bergLoaded.size }); return; }
+  if (m.freemodels) { (async () => { try { await mLock; await marianRelease(); await bergRelease(); } catch (e) {} parentPort.postMessage({ kind: 'memfreed', rid: m.rid }); })(); return; }
   if (m.ctl) { if (m.ctl === 'pause' && aiSrv) aiSrv.pause(); else if (m.ctl === 'resume' && aiSrv) aiSrv.resume(); else if (m.ctl === 'unload') { if (aiSrv && aiSrv.busy) return parentPort.postMessage({ kind: 'ctl', rid: m.rid, busy: true }); aiStopLocked().then(() => parentPort.postMessage({ kind: 'ctl', rid: m.rid, stats: aiStats() })); return; } parentPort.postMessage({ kind: 'ctl', rid: m.rid, stats: aiStats() }); return; }
   if (m.aistop) { aiStopLocked().then(() => { parentPort.postMessage({ kind: 'aistopped', rid: m.rid }); }); return; }
   if (m.install) { runInstall(m); return; }

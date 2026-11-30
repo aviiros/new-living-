@@ -17,7 +17,7 @@ jobs:
         with: { node-version: 20 }
       - name: Build the CPU limiter
         shell: bash
-        run: gcc -O2 -municode -o windows/native/li-runner.exe windows/native/li-runner.c -lpsapi && ls -la windows/native/li-runner.exe
+        run: gcc -O2 -municode -o windows/native/li-runner.exe windows/native/li-runner.c -lpsapi -lwinmm && ls -la windows/native/li-runner.exe
       - name: Real Hy-MT3 test
         shell: bash
         run: node scripts/hymt3-real.mjs

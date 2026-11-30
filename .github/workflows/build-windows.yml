@@ -26,7 +26,7 @@ jobs:
       - name: Build the CPU limiter (small Windows helper that keeps the AI engines under 70 percent)
         shell: bash
         run: |
-          gcc -O2 -municode -o windows/native/li-runner.exe windows/native/li-runner.c -lpsapi
+          gcc -O2 -municode -o windows/native/li-runner.exe windows/native/li-runner.c -lpsapi -lwinmm
           ls -la windows/native/li-runner.exe
       - name: Build installer and portable exe
         working-directory: windows
