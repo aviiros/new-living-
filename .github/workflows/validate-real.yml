@@ -25,7 +25,7 @@ jobs:
       - name: Real memory test, engines inside one process (old layout, for comparison)
         if: always()
         shell: bash
-        run: MODE=inproc node scripts/memory-real.mjs
+        run: LI_FAST_INPROC=1 MODE=inproc node scripts/memory-real.mjs
       - name: Real memory test, helper process under the limiter (shipping layout)
         if: always()
         shell: bash

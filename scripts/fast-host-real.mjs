@@ -25,7 +25,8 @@ if (!fs.existsSync(RUNNER)) { need('li-runner.exe exists', false); save(); proce
 const LONG = Array(12).fill(S).join('\n');
 for (const [eng, dir, cap] of [['marian', 'marian', 70], ['marian', 'marian', 50], ['marian', 'marian', 0], ['bergamot', 'bergamot', 70]]) {
   const cache = path.join(base, dir); const r0 = R.load(cache); r0.settings = Object.assign({}, r0.settings, { cpu: cap === 50 ? 'light' : 'normal' }); R.save(cache, r0);
-  const t = spawnW(cache, cap === 0 ? '' : RUNNER); // cap 0 = no limiter at all (comparison: what the same helper uses when nothing limits it) const first = await t.ask('w', S, 'en', 'fr'); const m = await t.mem(); const pid = m && m.hostPid;
+  const t = spawnW(cache, cap === 0 ? '' : RUNNER); // cap 0 = no limiter at all (comparison: what the same helper uses when nothing limits it)
+  const first = await t.ask('w', S, 'en', 'fr'); const m = await t.mem(); const pid = m && m.hostPid;
   need(eng + ' cap ' + cap + ': translation answered through the helper process', first.r && first.r.kind === 'ok' && !!pid && pid !== process.pid && !!m.hostRunning, { pid, mainPid: process.pid, answer: first.r && String(first.r.text).slice(0, 40), cap: m && m.hostStats && m.hostStats.cap, capped: m && m.hostStats && m.hostStats.capped });
   const sp = sampler(pid); const cpu0 = process.cpuUsage(); const T0 = now(); let n = 0;
   while (now() - T0 < 30000) { const x = await t.ask('l' + n++, LONG, 'en', 'fr'); if (!(x.r && x.r.kind === 'ok')) { rep.fails.push(eng + ' translation failed during load: ' + JSON.stringify(x.r).slice(0, 200)); break; } }
