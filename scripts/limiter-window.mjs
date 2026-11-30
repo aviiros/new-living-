@@ -24,7 +24,7 @@ async function run(cap, secs, extra = {}) {
 }
 const rep = { when: new Date().toISOString(), cpu: os.cpus()[0].model.trim(), logical: ncpu, runs: [] };
 if (!fs.existsSync(RUNNER)) { rep.error = 'li-runner.exe missing'; fs.writeFileSync(OUT, JSON.stringify(rep, null, 1)); process.exit(1); }
-const VAR = [['job-only (old)', { LI_GOV: '0' }], ['governor + job cap (new default)', { LI_GOV: '1' }], ['governor only', { LI_GOV: '2' }]];
+const VAR = [['job-only (old)', { LI_GOV: '0' }], ['governor + job cap, burst 20 ms (default)', { LI_GOV: '1' }], ['governor + job cap, burst 10 ms', { LI_GOV: '1', LI_BURST_MS: '10' }], ['governor + job cap, burst 5 ms', { LI_GOV: '1', LI_BURST_MS: '5' }]];
 for (const [name, env] of VAR) for (const cap of [100, 70, 50]) { const r = await run(cap, 26, env); r.variant = name; rep.runs.push(r); console.log(name, 'cap', cap, JSON.stringify(r)); fs.writeFileSync(OUT, JSON.stringify(rep, null, 1)); }
 // light program (about 25 % of one core): the limiter must not slow it down
 { const r0 = await run(70, 20, { LI_GOV: '1', MODE: 'light' }); r0.variant = 'light program, governor on'; rep.runs.push(r0); const r1 = await run(70, 20, { LI_GOV: '0', MODE: 'light' }); r1.variant = 'light program, job only'; rep.runs.push(r1); }

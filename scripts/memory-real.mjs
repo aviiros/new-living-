@@ -35,17 +35,17 @@ async function engineTest(name, cache, pairs, limitPeakMB) {
   need(name + ' first translation answered offline', r && r.kind === 'ok', r && String(r.text).slice(0, 40));
   // switch through all pairs, one translation each, two passes
   const pass = []; let resident = [];
-  for (let k = 0; k < 2; k++) {
+  for (let k = 0; k < 3; k++) {
     series = []; const row = [];
     for (const [a, b2] of pairs) { const x = await t.ask('s' + k + a + b2, S[a], a, b2); const m = await t.mem(); row.push({ pair: a + '>' + b2, ok: x.r && x.r.kind === 'ok', rssMB: rss(), resident: m && (m.marian || m.bergamot), ms: x.t1 - x.t0 }); if (!(x.r && x.r.kind === 'ok')) row[row.length - 1].err = String(x.r && x.r.text).slice(0, 120); }
     pass.push({ peakMB: maxIn(0, now() + 1), rows: row }); await sleep(1000); pass[k].endRssMB = rss();
   }
-  st.switching = { pairs: pairs.length, pass1: { peakMB: pass[0].peakMB, endRssMB: pass[0].endRssMB, answered: pass[0].rows.filter((x) => x.ok).length }, pass2: { peakMB: pass[1].peakMB, endRssMB: pass[1].endRssMB, answered: pass[1].rows.filter((x) => x.ok).length }, rssAfterEachPair: pass[0].rows.map((x) => x.pair + ':' + x.rssMB), residentAfterEach: pass[0].rows.map((x) => String(x.resident)), failures: pass.flatMap((p) => p.rows.filter((x) => !x.ok)) };
-  const grow = pass[1].endRssMB - pass[0].endRssMB; st.switching.growthBetweenPassesMB = grow;
-  need(name + ': all ' + pairs.length * 2 + ' translations while switching pairs answered', st.switching.pass1.answered === pairs.length && st.switching.pass2.answered === pairs.length, st.switching.failures.slice(0, 2));
+  st.switching = { pairs: pairs.length, pass1: { peakMB: pass[0].peakMB, endRssMB: pass[0].endRssMB, answered: pass[0].rows.filter((x) => x.ok).length }, pass2: { peakMB: pass[1].peakMB, endRssMB: pass[1].endRssMB, answered: pass[1].rows.filter((x) => x.ok).length }, pass3: { peakMB: pass[2].peakMB, endRssMB: pass[2].endRssMB, answered: pass[2].rows.filter((x) => x.ok).length }, rssAfterEachPair: pass[0].rows.map((x) => x.pair + ':' + x.rssMB), residentAfterEach: pass[0].rows.map((x) => String(x.resident)), failures: pass.flatMap((p) => p.rows.filter((x) => !x.ok)) };
+  const grow = pass[2].endRssMB - pass[0].endRssMB; st.switching.growthBetweenPassesMB = grow; st.switching.growthPass2to3MB = pass[2].endRssMB - pass[1].endRssMB;
+  need(name + ': all ' + pairs.length * 2 + ' translations while switching pairs answered', [0, 1, 2].every((k) => pass[k].rows.every((x) => x.ok)), st.switching.failures.slice(0, 2));
   if (name === 'marian') need('marian: never more than one model resident (reported after every pair)', pass.every((p) => p.rows.every((x) => typeof x.resident === 'string' && x.resident.split(',').length === 1)), st.switching.residentAfterEach.slice(0, 6));
-  need(name + ': peak RSS during the switching stays under ' + limitPeakMB + ' MB', Math.max(pass[0].peakMB, pass[1].peakMB) < limitPeakMB, { peak: Math.max(pass[0].peakMB, pass[1].peakMB) });
-  need(name + ': no accumulation (second pass ends within 250 MB of the first)', grow < 250, { growMB: grow });
+  need(name + ': peak RSS during the switching stays under ' + limitPeakMB + ' MB', Math.max(pass[0].peakMB, pass[1].peakMB, pass[2].peakMB) < limitPeakMB, { peak: Math.max(pass[0].peakMB, pass[1].peakMB, pass[2].peakMB) });
+  need(name + ': no accumulation (the third pass ends within 250 MB of the first)', grow < 250, { growMB: grow });
   // unload
   const f = await t.free(); await sleep(2000); const fm = await t.mem(); st.afterUnloadingEverything = { rssMB: rss(), marianResident: fm && fm.marian, bergamotModels: fm && fm.bergamot };
   // a model that fails to load leaves nothing resident and does not fall back to another engine
