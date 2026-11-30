@@ -48,7 +48,7 @@ jobs:
           $env:LI_SMOKE_OUT = "$PWD\smoke.json"
           $p = Start-Process -FilePath "$PWD\windows\dist\win-unpacked\Living Ideas.exe" -PassThru
           if (-not $p.WaitForExit(3500000)) { $p.Kill() }
-          if (Test-Path smoke.json) { Get-Content smoke.json } else { Write-Host 'no report written'; exit 1 }
+          if (Test-Path smoke.json) { $sm = Get-Content smoke.json -Raw | ConvertFrom-Json; $bad = @($sm.failed); $r.selftestOk = [bool]$sm.ok; $r.selftestFailedChecks = $bad; foreach ($k in 'lang_ar_no_english_words','lang_en_no_arabic','lang_fr_no_arabic','lang_es_no_arabic','lang_it_no_arabic','lang_id_no_arabic','live_switch_id','live_switch_fr') { $r[$k] = (($sm.PSObject.Properties.Name -contains $k) -and ($bad -notcontains $k)) } }
           if ((Get-Content smoke.json -Raw | ConvertFrom-Json).ok -ne $true) { exit 1 }
       - name: Check the packaged application itself (not the source tree)
         if: always()

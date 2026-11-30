@@ -424,7 +424,7 @@ if (process.env.LI_SMOKE) {
       res.info = info;
       await aiSelect('translate', 'hymt3');
       const jobs = [['\u0645\u0631\u062d\u0628\u0627 \u0628\u0643\u0645 \u0641\u064a \u0647\u0630\u0627 \u0627\u0644\u0643\u062a\u0627\u0628 \u0627\u0644\u062c\u0645\u064a\u0644.', 'ar', 'en'], ['Reading is a conversation across time.', 'en', 'ar'], ['Reading is a conversation across time.', 'en', 'id'], ['Le livre est sur la table.', 'fr', 'ar']];
-      let ok = info.books > 0 && info.desk && info.platform === 'win32' && info.pdfjs === 200, n = 0;
+      let ok = info.desk && info.platform === 'win32' && info.pdfjs === 200, n = 0; // info.books is only reported: the fresh test profile has no book (the old check 'books > 0' made every CI self-test end with ok:false)
       for (const [text, src, tgt] of jobs) {
         const t0 = Date.now(), m = await ask('s' + (++n), text, src, tgt), good = m.kind === 'err' && /not installed|not available/i.test(String(m.text || '')) && !m.engine; // Fast mode with no pack installed: a clear "not installed" error, no silent other engine (real Hy-MT3 answers are tested below, in res.hq)
         res.translate.push({ pair: src + '>' + tgt, kind: m.kind, text: m.text, engine: m.engine, sec: Math.round((Date.now() - t0) / 1000) }); if (!good) ok = false;
