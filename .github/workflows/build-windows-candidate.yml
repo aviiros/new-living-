@@ -48,7 +48,7 @@ jobs:
           $env:LI_SMOKE_OUT = "$PWD\smoke.json"
           $p = Start-Process -FilePath "$PWD\windows\dist\win-unpacked\Living Ideas.exe" -PassThru
           if (-not $p.WaitForExit(3500000)) { $p.Kill() }
-          if (Test-Path smoke.json) { $sm = Get-Content smoke.json -Raw | ConvertFrom-Json; $bad = @($sm.failed); $r.selftestOk = [bool]$sm.ok; $r.selftestFailedChecks = $bad; foreach ($k in 'lang_ar_no_english_words','lang_en_no_arabic','lang_fr_no_arabic','lang_es_no_arabic','lang_it_no_arabic','lang_id_no_arabic','live_switch_id','live_switch_fr') { $r[$k] = (($sm.PSObject.Properties.Name -contains $k) -and ($bad -notcontains $k)) } }
+          if (Test-Path smoke.json) { Get-Content smoke.json } else { Write-Host 'no report written'; exit 1 }
           if ((Get-Content smoke.json -Raw | ConvertFrom-Json).ok -ne $true) { exit 1 }
       - name: Check the packaged application itself (not the source tree)
         if: always()
@@ -58,7 +58,7 @@ jobs:
           $lib = Get-Item "$res\app\index.html"
           $txt = Get-Content $lib.FullName -Raw -Encoding UTF8
           $r = [ordered]@{ commit = $env:GITHUB_SHA; libraryFile = $lib.FullName; hasPkLangTable = $txt.Contains("var PKN={"); oldPkLangGone = (-not $txt.Contains("LANGS.filter(function(x){return x[0]===l})[0];return n?n[1]:l")); helperInPackage = (Test-Path "$res\translator-proc.mjs"); runnerInPackage = (Test-Path "windows\dist\win-unpacked\resources\li-runner.exe") }
-          if (Test-Path smoke.json) { $sm = Get-Content smoke.json -Raw | ConvertFrom-Json; $r.selftestOk = $sm.ok; foreach ($k in 'lang_ar_no_english_words','lang_en_no_arabic','lang_fr_no_arabic','lang_es_no_arabic','lang_it_no_arabic','lang_id_no_arabic','live_switch_id','live_switch_fr') { $r[$k] = $sm.PSObject.Properties[$k] -and $sm.$k } }
+          if (Test-Path smoke.json) { $sm = Get-Content smoke.json -Raw | ConvertFrom-Json; $bad = @($sm.failed | Where-Object { $_ }); $r.selftestOk = [bool]$sm.ok; $r.selftestFailedChecks = $bad; $r.languageChecksPassed = ($bad.Count -eq 0) }
           $r | ConvertTo-Json | Tee-Object -FilePath packaged-check.json
           if (-not ($r.hasPkLangTable -and $r.oldPkLangGone -and $r.helperInPackage -and $r.runnerInPackage)) { exit 1 }
       - name: Publish as a NEW DRAFT release (windows-latest is not touched)
