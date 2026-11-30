@@ -929,7 +929,7 @@ function aiPacks(){
   var t=TXW[LANG]||TXW.en,h='<div class="sh">'+t[0]+'</div><p class="ainote">'+t[1]+'</p>';
   PKL.forEach(function(l){var st=pkState(l),run=pkRun&&pkRun.lang===l,busy=!!pkRun;
     var stx=run?t[6]+(pkRun.pct||''):(st.ok?t[2]:t[3]+' · '+t[8]+NN(st.mb)+t[9]);
-    var b=run?'<button class="chip" data-ai="pkx">'+t[5]+'</button>':(!st.ok?'<button class="chip"'+(busy?' disabled':'')+' data-ai="pk" data-l="'+l+'" data-e="bergamot">'+t[4]+'</button><button class="chip"'+(busy?' disabled':'')+' data-ai="pk" data-l="'+l+'" data-e="marian" title="'+esc(t[11])+'">Marian</button>':'');
+    var b=run?'<button class="chip" data-ai="pkx">'+t[5]+'</button>':(!st.ok?'<button class="chip"'+(busy?' disabled':'')+' data-ai="pk" data-l="'+l+'" data-e="bergamot">'+t[4]+'</button><button class="chip"'+(busy?' disabled':'')+' data-ai="pk" data-l="'+l+'" data-e="marian" title="'+esc(t[11])+'">'+(LANG==='ar'?'ماريان':'Marian')+'</button>':'');
     h+='<div class="airow"><div class="ainf"><b>'+esc(pkLang(l))+' ⇄ '+esc(pkLang('en'))+'</b><small>'+stx+'</small></div><div class="aibt">'+b+'</div></div>'});
   return h}
 function aiStateLab(st){var m={working:T('يعمل','Working'),ready:T('جاهز','Ready'),loading:T('يتم تحميله','Loading'),paused:T('متوقف مؤقتًا','Paused'),stopped:T('متوقف (الذاكرة حرة، ويُحمَّل من جديد عند الحاجة)','Stopped (memory is free; it loads again when needed)')};return m[st]||m.stopped}
