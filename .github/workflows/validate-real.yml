@@ -47,3 +47,10 @@ jobs:
         if: always()
         shell: bash
         run: if [ -f limiter-window.json ]; then echo '=====REPORT====='; cat limiter-window.json; fi
+  pkg:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          mkdir p && cd p && npm init -y >/dev/null && npm i @browsermt/bergamot-translator@0.4.9 --no-audit --no-fund >/dev/null 2>&1
+          echo '=====PKG====='
+          grep -n "class \|async fetch\|fetch(\|backing\|Backing\|export\|registryUrl\|loadModelRegistery\|downloadTimeout" node_modules/@browsermt/bergamot-translator/translator.js | head -80
