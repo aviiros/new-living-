@@ -53,4 +53,6 @@ jobs:
       - run: |
           mkdir p && cd p && npm init -y >/dev/null && npm i @browsermt/bergamot-translator@0.4.9 --no-audit --no-fund >/dev/null 2>&1
           echo '=====PKG====='
-          grep -n "class \|async fetch\|fetch(\|backing\|Backing\|export\|registryUrl\|loadModelRegistery\|downloadTimeout" node_modules/@browsermt/bergamot-translator/translator.js | head -80
+          F=node_modules/@browsermt/bergamot-translator
+          grep -n "cacheSize\|workers\|unload\|deleteTranslationModel\|hasTranslationModel\|loadTranslationModel\|evict\|maxMem\|INITIAL_MEMORY\|MAXIMUM_MEMORY" $F/translator.js $F/worker/translator-worker.js | head -60
+          ls -la $F/worker
