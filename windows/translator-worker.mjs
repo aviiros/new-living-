@@ -31,9 +31,10 @@ process.on('unhandledRejection', (e) => { try { console.error('translator: unhan
 async function lib() {
   if (!tf) {
     tf = await import(TEST && process.env.LI_TF_MODULE ? pathToFileURL(process.env.LI_TF_MODULE).href : '@huggingface/transformers');
-    // cacheDir is where the models live (installed once, then read from here). allowLocalModels stays off because the models are NOT in a "models" folder
-    // next to the app; reading from cacheDir does not need it. Normal translation never reaches the network: every normal load passes local_files_only (see pipe()).
-    tf.env.cacheDir = workerData.cache; tf.env.allowLocalModels = false;
+    // The models live in <cache>/Xenova/opus-mt-xx-yy (installed once by the install flow). They are read as LOCAL models from there: transformers.js refuses
+    // local_files_only:true while allowLocalModels is false (found by the real-engine test on Windows), so local models are on and localModelPath is the cache.
+    // Normal translation never reaches the network: every normal load passes local_files_only (see pipe()).
+    tf.env.cacheDir = workerData.cache; tf.env.allowLocalModels = true; tf.env.localModelPath = workerData.cache + path.sep;
   }
   return tf;
 }
@@ -163,10 +164,11 @@ async function bergamot() {
         fs.writeFileSync(path.join(pkgDir, 'worker', 'package.json'), '{"type":"commonjs"}');
         fs.writeFileSync(path.join(pkgDir, 'ok'), '1');
       }
-      const { BatchTranslator } = await import(pathToFileURL(path.join(pkgDir, 'translator.js')).href);
+      const { BatchTranslator, TranslatorBacking } = await import(pathToFileURL(path.join(pkgDir, 'translator.js')).href);
       // the saved list only: no request to Mozilla here (this is what makes start-up and offline translation instant)
       const reg = readReg(); if (!reg) throw coded('noreg', 'The list of translation models is not saved on this computer yet', {});
-      class Cached extends BatchTranslator {
+      // fetch() belongs to TranslatorBacking in the package (the real-engine test on Windows showed that overriding it on BatchTranslator was never used and the package went to Mozilla's server)
+      class Cached extends TranslatorBacking {
         // Models are read from disk only. A missing file is an error that names it; a damaged one is deleted and reported. Nothing is downloaded here.
         async fetch(url, checksum, extra) {
           const f = bergFile(url); let b;
@@ -175,7 +177,8 @@ async function bergamot() {
           return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength);
         }
       }
-      const t = new Cached({ registryUrl: 'data:application/json,' + encodeURIComponent(JSON.stringify(reg)), pivotLanguage: 'en', workers: 2, batchSize: 8, downloadTimeout: 0, cacheSize: 0 });
+      const opts = { registryUrl: 'data:application/json,' + encodeURIComponent(JSON.stringify(reg)), pivotLanguage: 'en', workers: 2, batchSize: 8, downloadTimeout: 0, cacheSize: 0 };
+      const t = new BatchTranslator(opts, new Cached(opts));
       post('', 'ready'); return t;
     } catch (e) { if (!(e && e.code)) { bergBad = true; bergWhy = why(e); } berg = null; throw e; }
   })();
