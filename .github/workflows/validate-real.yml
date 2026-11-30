@@ -16,9 +16,24 @@ jobs:
         shell: bash
         run: |
           for i in 1 2 3; do npm install --omit=dev --no-audit --no-fund && exit 0; echo retry $i; sleep 15; done; exit 1
+      - name: Build the CPU limiter
+        shell: bash
+        run: gcc -O2 -Wall -municode -o windows/native/li-runner.exe windows/native/li-runner.c -lpsapi -lwinmm
       - name: Real Bergamot and Marian test
         shell: bash
         run: node scripts/engines-real.mjs
+      - name: Real memory test, engines inside one process (old layout, for comparison)
+        if: always()
+        shell: bash
+        run: LI_FAST_INPROC=1 MODE=inproc node scripts/memory-real.mjs
+      - name: Real memory test, helper process under the limiter (shipping layout)
+        if: always()
+        shell: bash
+        run: MODE=host node scripts/memory-real.mjs
+      - name: Real test of the limited helper process (CPU from outside, cancel)
+        if: always()
+        shell: bash
+        run: node scripts/fast-host-real.mjs
       - name: Remove the firewall rule
         if: always()
         continue-on-error: true
@@ -27,7 +42,10 @@ jobs:
       - name: Report
         if: always()
         shell: bash
-        run: if [ -f engines-real.json ]; then echo '=====REPORT====='; cat engines-real.json; fi
+        run: |
+          if [ -f engines-real.json ]; then echo '=====REPORT====='; cat engines-real.json; fi
+          for m in inproc host; do if [ -f memory-real-$m.json ]; then echo "=====MEMORY-$m====="; cat memory-real-$m.json; fi; done
+          if [ -f fast-host-real.json ]; then echo '=====FASTHOST====='; cat fast-host-real.json; fi
   limiter:
     runs-on: windows-latest
     timeout-minutes: 20
@@ -37,7 +55,7 @@ jobs:
         with: { node-version: 20 }
       - name: Build the CPU limiter
         shell: bash
-        run: gcc -O2 -municode -o windows/native/li-runner.exe windows/native/li-runner.c -lpsapi
+        run: gcc -O2 -municode -o windows/native/li-runner.exe windows/native/li-runner.c -lpsapi -lwinmm
       - name: Measure the limiter from outside
         shell: bash
         run: node scripts/limiter-window.mjs

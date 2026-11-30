@@ -35,6 +35,7 @@
       "main.js",
       "preload.js",
       "translator-worker.mjs",
+      "translator-proc.mjs",
       "ai-engine.mjs",
       "ocr-worker.mjs",
       "ai-registry.mjs",

@@ -28,4 +28,4 @@ jobs:
       - name: Compile the Windows runner (compile only; it is not run here)
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq gcc-mingw-w64-x86-64
-          x86_64-w64-mingw32-gcc -O2 -Wall -municode -o /tmp/li-runner.exe windows/native/li-runner.c -lpsapi
+          x86_64-w64-mingw32-gcc -O2 -Wall -municode -o /tmp/li-runner.exe windows/native/li-runner.c -lpsapi -lwinmm

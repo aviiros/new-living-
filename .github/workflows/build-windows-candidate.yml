@@ -1,0 +1,84 @@
+name: Build Windows release candidate (separate draft release)
+# Manual only. Builds Setup and Portable from the commit it is started on and puts them in a NEW DRAFT release named windows-fixes-<commit>.
+# It never touches the release "windows-latest" (the d538808 build) and never runs on push.
+on:
+  workflow_dispatch:
+jobs:
+  windows:
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - name: Install root packages (jszip is copied into the app)
+        shell: bash
+        run: |
+          for i in 1 2 3 4; do npm install --no-audit --no-fund && exit 0; echo "retry $i"; sleep 20; done; exit 1
+      - name: Prepare the app pages
+        run: node scripts/prepare-www.js --desktop
+      - name: Install desktop packages
+        working-directory: windows
+        shell: bash
+        run: |
+          for i in 1 2 3 4; do npm install --no-audit --no-fund && exit 0; echo "retry $i"; sleep 20; done; exit 1
+      - name: Build the CPU limiter (small Windows helper that keeps the AI engines under 70 percent)
+        shell: bash
+        run: |
+          gcc -O2 -municode -o windows/native/li-runner.exe windows/native/li-runner.c -lpsapi -lwinmm
+          ls -la windows/native/li-runner.exe
+      - name: Build installer and portable exe
+        working-directory: windows
+        shell: bash
+        run: |
+          for i in 1 2 3 4; do npm run dist && exit 0; echo "retry $i"; sleep 20; done; exit 1
+      - uses: actions/upload-artifact@v4
+        continue-on-error: true
+        with:
+          name: Living-Ideas-Windows-${{ github.sha }}
+          path: |
+            windows/dist/Living-Ideas-Setup-*.exe
+            windows/dist/Living-Ideas-Portable-*.exe
+      - name: Self-test (opens the real app, translates sentences with the downloaded models)
+        shell: pwsh
+        timeout-minutes: 65
+        run: |
+          $env:LI_SMOKE = '1'
+          $env:LI_SMOKE_OUT = "$PWD\smoke.json"
+          $p = Start-Process -FilePath "$PWD\windows\dist\win-unpacked\Living Ideas.exe" -PassThru
+          if (-not $p.WaitForExit(3500000)) { $p.Kill() }
+          if (Test-Path smoke.json) { Get-Content smoke.json } else { Write-Host 'no report written'; exit 1 }
+          if ((Get-Content smoke.json -Raw | ConvertFrom-Json).ok -ne $true) { exit 1 }
+      - name: Check the packaged application itself (not the source tree)
+        if: always()
+        shell: pwsh
+        run: |
+          $res = "windows\dist\win-unpacked\resources\app"
+          $lib = Get-ChildItem -Recurse $res -Filter "library.html" | Select-Object -First 1
+          $txt = Get-Content $lib.FullName -Raw -Encoding UTF8
+          $r = [ordered]@{ commit = $env:GITHUB_SHA; libraryFile = $lib.FullName; hasPkLangTable = $txt.Contains("var PKN={"); oldPkLangGone = (-not $txt.Contains("LANGS.filter(function(x){return x[0]===l})[0];return n?n[1]:l")); helperInPackage = (Test-Path "$res\translator-proc.mjs"); runnerInPackage = (Test-Path "windows\dist\win-unpacked\resources\li-runner.exe") }
+          if (Test-Path smoke.json) { $sm = Get-Content smoke.json -Raw | ConvertFrom-Json; $r.selftestOk = $sm.ok; foreach ($k in 'lang_ar_no_english_words','lang_en_no_arabic','lang_fr_no_arabic','lang_es_no_arabic','lang_it_no_arabic','lang_id_no_arabic','live_switch_id','live_switch_fr') { $r[$k] = $sm.PSObject.Properties[$k] -and $sm.$k } }
+          $r | ConvertTo-Json | Tee-Object -FilePath packaged-check.json
+          if (-not ($r.hasPkLangTable -and $r.oldPkLangGone -and $r.helperInPackage -and $r.runnerInPackage)) { exit 1 }
+      - name: Publish as a NEW DRAFT release (windows-latest is not touched)
+        if: always()
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          S=${GITHUB_SHA::7}; V=$(node -p "require('./windows/package.json').version"); TAG="windows-fixes-$S"
+          mkdir -p out; cp "windows/dist/Living-Ideas-Setup-$V.exe" "out/Living-Ideas-Setup-$V-$S.exe"; cp "windows/dist/Living-Ideas-Portable-$V.exe" "out/Living-Ideas-Portable-$V-$S.exe"
+          [ -f smoke.json ] && cp smoke.json out/selftest-report.json; [ -f packaged-check.json ] && cp packaged-check.json out/packaged-check.json
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --draft --prerelease --target "$GITHUB_SHA" --title "Windows fixes build $S (draft)" --notes "Draft build of commit $GITHUB_SHA. Separate from the d538808 release (windows-latest), which is not changed."
+          gh release upload "$TAG" out/* --clobber
+          gh release view "$TAG" --json assets,isDraft,tagName -q '{tag:.tagName,draft:.isDraft,assets:[.assets[]|{name,size}]}'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        continue-on-error: true
+        with:
+          name: windows-selftest-report-${{ github.sha }}
+          path: |
+            smoke.json
+            packaged-check.json
+          if-no-files-found: ignore
