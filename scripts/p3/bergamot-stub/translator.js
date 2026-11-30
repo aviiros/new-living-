@@ -5,6 +5,7 @@ export class TranslatorBacking {
   async fetch(url) { throw new Error('Could not fetch ' + url + ' (the original download code must never run)'); }
 }
 export class BatchTranslator {
+  async delete() {}
   constructor(o, backing) { this.o = o; this.backing = backing || new TranslatorBacking(o); this.reg = JSON.parse(decodeURIComponent(o.registryUrl.split(',').slice(1).join(','))); }
   async translate({ from, to, text }) {
     const e = this.reg[from + to]; if (!e) throw new Error('no model for ' + from + to);

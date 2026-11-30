@@ -144,6 +144,15 @@ function bergState(legs, reg) {
 const ce = console.error.bind(console);
 console.error = (...a) => { try { if (String(a[0]).indexOf('WASM Translation Worker error') >= 0) { bergBad = true; bergWhy = 'bergamot worker failed to start'; } } catch (e) {} ce(...a); };
 function limit(p, ms, what) { let t; return Promise.race([p, new Promise((_, rj) => { t = setTimeout(() => { bergBad = true; bergWhy = what + ' timed out'; rj(new Error(what + ' timed out')); }, ms); })]).finally(() => clearTimeout(t)); }
+// The package never unloads a model, and the real run on Windows showed the WASM engine aborting ("Aborted()") after about four different models were loaded in one worker.
+// So at most BERG_KEEP different models stay loaded; before a new one would exceed that, the idle engine is closed and started again (the model files are on disk, reloading takes about a second).
+const BERG_KEEP = 3; let bergLoaded = new Set(), bergBusy = 0;
+async function bergRecycle(key) {
+  if (bergLoaded.has(key) || bergLoaded.size < BERG_KEEP) return;
+  while (bergBusy > 0) await new Promise((r) => setTimeout(r, 50));
+  const old = berg; berg = null; bergLoaded = new Set();
+  try { const t = await old; await t.delete(); } catch (e) {}
+}
 async function bergamot() {
   if (bergBad) throw new Error(bergWhy || 'bergamot unavailable');
   if (!berg) berg = (async () => {
@@ -177,8 +186,9 @@ async function bergamot() {
           return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength);
         }
       }
-      const opts = { registryUrl: 'data:application/json,' + encodeURIComponent(JSON.stringify(reg)), pivotLanguage: 'en', workers: 2, batchSize: 8, downloadTimeout: 0, cacheSize: 0 };
+      const opts = { registryUrl: 'data:application/json,' + encodeURIComponent(JSON.stringify(reg)), pivotLanguage: 'en', workers: 1, batchSize: 8, downloadTimeout: 0, cacheSize: 0 };
       const t = new BatchTranslator(opts, new Cached(opts));
+      bergLoaded = new Set(); bergBusy = 0;
       post('', 'ready'); return t;
     } catch (e) { if (!(e && e.code)) { bergBad = true; bergWhy = why(e); } berg = null; throw e; }
   })();
@@ -186,12 +196,15 @@ async function bergamot() {
 }
 // legs: [[from,to]] (direct) or [[from,'en'],['en',to]] (the deliberate route through English); each leg is translated with its own model
 async function viaBergamot(text, legs, id) {
-  const t = await limit(bergamot(), 180000, 'bergamot load');
   let cur = text;
   for (const [a, b] of legs) {
+    await bergRecycle(a + '>' + b);
+    const t = await limit(bergamot(), 180000, 'bergamot load'); bergLoaded.add(a + '>' + b); bergBusy++;
+    try {
     const out = [];
     for (const part of cur.split(/\n+/)) { if (!part.trim()) continue; chk(id); const r = await limit(t.translate({ from: a, to: b, text: part, html: false, qualityScores: false }), 60000, 'bergamot translate'); out.push(((r && r.target && r.target.text) || '').trim()); }
     cur = out.join('\n'); if (!cur.trim()) throw new Error('empty result from the Bergamot model ' + a + '>' + b);
+    } finally { bergBusy--; }
   }
   return cur;
 }
