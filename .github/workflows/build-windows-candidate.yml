@@ -55,7 +55,7 @@ jobs:
         shell: pwsh
         run: |
           $res = "windows\dist\win-unpacked\resources\app"
-          $lib = Get-ChildItem -Recurse $res -Filter "library.html" | Select-Object -First 1
+          $lib = Get-Item "$res\app\index.html"
           $txt = Get-Content $lib.FullName -Raw -Encoding UTF8
           $r = [ordered]@{ commit = $env:GITHUB_SHA; libraryFile = $lib.FullName; hasPkLangTable = $txt.Contains("var PKN={"); oldPkLangGone = (-not $txt.Contains("LANGS.filter(function(x){return x[0]===l})[0];return n?n[1]:l")); helperInPackage = (Test-Path "$res\translator-proc.mjs"); runnerInPackage = (Test-Path "windows\dist\win-unpacked\resources\li-runner.exe") }
           if (Test-Path smoke.json) { $sm = Get-Content smoke.json -Raw | ConvertFrom-Json; $r.selftestOk = $sm.ok; foreach ($k in 'lang_ar_no_english_words','lang_en_no_arabic','lang_fr_no_arabic','lang_es_no_arabic','lang_it_no_arabic','lang_id_no_arabic','live_switch_id','live_switch_fr') { $r[$k] = $sm.PSObject.Properties[$k] -and $sm.$k } }

@@ -426,7 +426,7 @@ if (process.env.LI_SMOKE) {
       const jobs = [['\u0645\u0631\u062d\u0628\u0627 \u0628\u0643\u0645 \u0641\u064a \u0647\u0630\u0627 \u0627\u0644\u0643\u062a\u0627\u0628 \u0627\u0644\u062c\u0645\u064a\u0644.', 'ar', 'en'], ['Reading is a conversation across time.', 'en', 'ar'], ['Reading is a conversation across time.', 'en', 'id'], ['Le livre est sur la table.', 'fr', 'ar']];
       let ok = info.books > 0 && info.desk && info.platform === 'win32' && info.pdfjs === 200, n = 0;
       for (const [text, src, tgt] of jobs) {
-        const t0 = Date.now(), m = await ask('s' + (++n), text, src, tgt), good = m.kind === 'ok' && m.text && m.text !== text;
+        const t0 = Date.now(), m = await ask('s' + (++n), text, src, tgt), good = m.kind === 'err' && /not installed|not available/i.test(String(m.text || '')) && !m.engine; // Fast mode with no pack installed: a clear "not installed" error, no silent other engine (real Hy-MT3 answers are tested below, in res.hq)
         res.translate.push({ pair: src + '>' + tgt, kind: m.kind, text: m.text, engine: m.engine, sec: Math.round((Date.now() - t0) / 1000) }); if (!good) ok = false;
       }
       // Local AI engine check (downloads the model once on the build server). Reported, but a network hiccup there does not fail the build.
