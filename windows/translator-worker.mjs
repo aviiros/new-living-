@@ -31,9 +31,10 @@ process.on('unhandledRejection', (e) => { try { console.error('translator: unhan
 async function lib() {
   if (!tf) {
     tf = await import(TEST && process.env.LI_TF_MODULE ? pathToFileURL(process.env.LI_TF_MODULE).href : '@huggingface/transformers');
-    // cacheDir is where the models live (installed once, then read from here). allowLocalModels stays off because the models are NOT in a "models" folder
-    // next to the app; reading from cacheDir does not need it. Normal translation never reaches the network: every normal load passes local_files_only (see pipe()).
-    tf.env.cacheDir = workerData.cache; tf.env.allowLocalModels = false;
+    // The models live in <cache>/Xenova/opus-mt-xx-yy (installed once by the install flow). They are read as LOCAL models from there: transformers.js refuses
+    // local_files_only:true while allowLocalModels is false (found by the real-engine test on Windows), so local models are on and localModelPath is the cache.
+    // Normal translation never reaches the network: every normal load passes local_files_only (see pipe()).
+    tf.env.cacheDir = workerData.cache; tf.env.allowLocalModels = true; tf.env.localModelPath = workerData.cache + path.sep;
   }
   return tf;
 }
@@ -91,6 +92,7 @@ async function hop(text, a, b, id) {
   chk(id);
   const p = await pipe(a, b), pre = a === 'en' && b === 'ar' ? '>>ara<< ' : '', out = [];
   for (const s of pieces(text)) {
+    chk(id); // cancel is honoured between pieces (a piece already running in the ONNX engine cannot be interrupted)
     let t = '';
     for (const nb of [2, 1, 4]) { const r = await p(pre + s, { max_new_tokens: 400, num_beams: nb }); t = ((r && r[0] && r[0].translation_text) || '').trim(); if (t) break; }
     out.push(t || s);
@@ -143,6 +145,15 @@ function bergState(legs, reg) {
 const ce = console.error.bind(console);
 console.error = (...a) => { try { if (String(a[0]).indexOf('WASM Translation Worker error') >= 0) { bergBad = true; bergWhy = 'bergamot worker failed to start'; } } catch (e) {} ce(...a); };
 function limit(p, ms, what) { let t; return Promise.race([p, new Promise((_, rj) => { t = setTimeout(() => { bergBad = true; bergWhy = what + ' timed out'; rj(new Error(what + ' timed out')); }, ms); })]).finally(() => clearTimeout(t)); }
+// The package never unloads a model, and the real run on Windows showed the WASM engine aborting ("Aborted()") after about four different models were loaded in one worker.
+// So at most BERG_KEEP different models stay loaded; before a new one would exceed that, the idle engine is closed and started again (the model files are on disk, reloading takes about a second).
+const BERG_KEEP = 3; let bergLoaded = new Set(), bergBusy = 0;
+async function bergRecycle(key) {
+  if (bergLoaded.has(key) || bergLoaded.size < BERG_KEEP) return;
+  while (bergBusy > 0) await new Promise((r) => setTimeout(r, 50));
+  const old = berg; berg = null; bergLoaded = new Set();
+  try { const t = await old; await t.delete(); } catch (e) {}
+}
 async function bergamot() {
   if (bergBad) throw new Error(bergWhy || 'bergamot unavailable');
   if (!berg) berg = (async () => {
@@ -163,10 +174,11 @@ async function bergamot() {
         fs.writeFileSync(path.join(pkgDir, 'worker', 'package.json'), '{"type":"commonjs"}');
         fs.writeFileSync(path.join(pkgDir, 'ok'), '1');
       }
-      const { BatchTranslator } = await import(pathToFileURL(path.join(pkgDir, 'translator.js')).href);
+      const { BatchTranslator, TranslatorBacking } = await import(pathToFileURL(path.join(pkgDir, 'translator.js')).href);
       // the saved list only: no request to Mozilla here (this is what makes start-up and offline translation instant)
       const reg = readReg(); if (!reg) throw coded('noreg', 'The list of translation models is not saved on this computer yet', {});
-      class Cached extends BatchTranslator {
+      // fetch() belongs to TranslatorBacking in the package (the real-engine test on Windows showed that overriding it on BatchTranslator was never used and the package went to Mozilla's server)
+      class Cached extends TranslatorBacking {
         // Models are read from disk only. A missing file is an error that names it; a damaged one is deleted and reported. Nothing is downloaded here.
         async fetch(url, checksum, extra) {
           const f = bergFile(url); let b;
@@ -175,7 +187,9 @@ async function bergamot() {
           return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength);
         }
       }
-      const t = new Cached({ registryUrl: 'data:application/json,' + encodeURIComponent(JSON.stringify(reg)), pivotLanguage: 'en', workers: 2, batchSize: 8, downloadTimeout: 0, cacheSize: 0 });
+      const opts = { registryUrl: 'data:application/json,' + encodeURIComponent(JSON.stringify(reg)), pivotLanguage: 'en', workers: 1, batchSize: 8, downloadTimeout: 0, cacheSize: 0 };
+      const t = new BatchTranslator(opts, new Cached(opts));
+      bergLoaded = new Set(); bergBusy = 0;
       post('', 'ready'); return t;
     } catch (e) { if (!(e && e.code)) { bergBad = true; bergWhy = why(e); } berg = null; throw e; }
   })();
@@ -183,12 +197,15 @@ async function bergamot() {
 }
 // legs: [[from,to]] (direct) or [[from,'en'],['en',to]] (the deliberate route through English); each leg is translated with its own model
 async function viaBergamot(text, legs, id) {
-  const t = await limit(bergamot(), 180000, 'bergamot load');
   let cur = text;
   for (const [a, b] of legs) {
+    await bergRecycle(a + '>' + b);
+    const t = await limit(bergamot(), 180000, 'bergamot load'); bergLoaded.add(a + '>' + b); bergBusy++;
+    try {
     const out = [];
     for (const part of cur.split(/\n+/)) { if (!part.trim()) continue; chk(id); const r = await limit(t.translate({ from: a, to: b, text: part, html: false, qualityScores: false }), 60000, 'bergamot translate'); out.push(((r && r.target && r.target.text) || '').trim()); }
     cur = out.join('\n'); if (!cur.trim()) throw new Error('empty result from the Bergamot model ' + a + '>' + b);
+    } finally { bergBusy--; }
   }
   return cur;
 }
