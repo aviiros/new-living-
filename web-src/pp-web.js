@@ -90,12 +90,16 @@
       });
     });
   }
+  // The picture for the reader: the page clean-up leaves a grey page as one byte per pixel (cv.__gray): no full-size RGBA copy is made for it.
+  function image(cv) {
+    if (cv.__gray && cv.__gray.length === cv.width * cv.height) return { w: cv.width, h: cv.height, gray: cv.__gray };
+    var d = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height); return { w: cv.width, h: cv.height, data: d.data };
+  }
   // canvas (any size) -> markdown text, pages one after the other
   function page(cv, lang) {
     var run = function () {
       return init().then(function () {
-        var c = cv.getContext('2d'), d = c.getImageData(0, 0, cv.width, cv.height);
-        return reader({ w: cv.width, h: cv.height, data: d.data }, lang || 'auto', SPEC);
+        return reader(image(cv), lang || 'auto', SPEC);
       }).then(function (r) { return r.md; });
     };
     var p = chain.then(run, run); chain = p.catch(function () {}); return p;
@@ -104,8 +108,7 @@
   function lines(cv, lang) {
     var run = function () {
       return init().then(function () {
-        var c = cv.getContext('2d'), d = c.getImageData(0, 0, cv.width, cv.height);
-        return reader({ w: cv.width, h: cv.height, data: d.data }, lang || 'auto', SPEC);
+        return reader(image(cv), lang || 'auto', SPEC);
       }).then(function (r) { return { w: r.w, h: r.h, rows: r.rows || [], script: r.script }; });
     };
     var p = chain.then(run, run); chain = p.catch(function () {}); return p;

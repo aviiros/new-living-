@@ -249,10 +249,13 @@
     });
   }
   window.liBlank = isBlankCanvas;
+  window.liPrep = { enhance: enhanceAsync, scale: function (cv, side) { return scaleCv(cv, side || OCR_SIDE); }, side: function () { return OCR_SIDE; } }; // for the tests
   // Same clean-up as enhanceCanvas (paper-level flattening + contrast stretch), but in short slices so the page view never freezes.
-  function enhanceAsync(cv) {
-    var w = cv.width, h = cv.height, n = w * h, ctx, lum, out, hh = new Uint32Array(256), band = 64, bands = Math.ceil(h / band);
-    try { ctx = cv.getContext('2d'); lum = new Uint8Array(n); out = new Uint8Array(n); } catch (e) { return Promise.resolve(cv); }
+  // opt.gray (Android reader): the cleaned page is NOT written back to the canvas; it stays as one byte per pixel in cv.__gray and the reader takes it from there
+  // (no canvas rewrite, no second full-size RGBA copy). Without it the canvas is rewritten as before (Windows sends the canvas as PNG).
+  function enhanceAsync(cv, opt) {
+    var w = cv.width, h = cv.height, n = w * h, ctx, lum, hh = new Uint32Array(256), band = 64, bands = Math.ceil(h / band), keep = !!(opt && opt.gray);
+    try { ctx = cv.getContext('2d'); lum = new Uint8Array(n); } catch (e) { return Promise.resolve(cv); }
     var B = Math.max(16, Math.round(Math.max(w, h) / 48)), gw = Math.ceil(w / B), gh = Math.ceil(h / B), g = new Float32Array(gw * gh);
     return slices(bands, function (a, b) { for (var k = a; k < b; k++) { var y0 = k * band, rows = Math.min(band, h - y0), d = ctx.getImageData(0, y0, w, rows).data, o = y0 * w; for (var i = 0, j = 0; i < d.length; i += 4, j++) lum[o + j] = (d[i] * 299 + d[i + 1] * 587 + d[i + 2] * 114) / 1000 | 0; } })
     .then(function () {
@@ -261,14 +264,18 @@
         var acc = 0, lv = 255, tgt = cnt * 0.15; for (var k = 0; k < 256; k++) { acc += hist[k]; if (acc >= cnt - tgt) { lv = k; break; } } g[y * gw + x] = Math.max(60, lv);
       } });
     }).then(function () {
+      // paper-level flattening in place (each pixel only reads its own old value, so no second buffer is needed)
       return slices(h, function (a, b) { for (var y = a; y < b; y++) { var fy = Math.min(gh - 1, Math.max(0, (y + 0.5) / B - 0.5)), y0 = fy | 0, y1 = Math.min(gh - 1, y0 + 1), ty = fy - y0;
         for (var x = 0; x < w; x++) { var fx = Math.min(gw - 1, Math.max(0, (x + 0.5) / B - 0.5)), x0 = fx | 0, x1 = Math.min(gw - 1, x0 + 1), tx = fx - x0;
           var bg = (g[y0 * gw + x0] * (1 - tx) + g[y0 * gw + x1] * tx) * (1 - ty) + (g[y1 * gw + x0] * (1 - tx) + g[y1 * gw + x1] * tx) * ty;
-          var v = Math.min(255, lum[y * w + x] * 255 / bg) | 0; out[y * w + x] = v; hh[v]++; } } });
+          var v = Math.min(255, lum[y * w + x] * 255 / bg) | 0; lum[y * w + x] = v; hh[v]++; } } });
     }).then(function () {
       var lo = 0, hi = 255, a2 = 0, i; for (i = 0; i < 256; i++) { a2 += hh[i]; if (a2 >= n * 0.005) { lo = i; break; } } a2 = 0; for (i = 255; i >= 0; i--) { a2 += hh[i]; if (a2 >= n * 0.30) { hi = i; break; } }
       if (hi - lo < 40) return cv; var sc = 255 / (hi - lo);
-      return slices(bands, function (a, b) { for (var k = a; k < b; k++) { var y0 = k * band, rows = Math.min(band, h - y0), im = ctx.createImageData(w, rows), d = im.data, o = y0 * w; for (var i2 = 0, j = 0; i2 < d.length; i2 += 4, j++) { var q = Math.max(0, Math.min(255, (out[o + j] - lo) * sc)) | 0; d[i2] = d[i2 + 1] = d[i2 + 2] = q; d[i2 + 3] = 255; } ctx.putImageData(im, 0, y0); } }).then(function () { return cv; });
+      if (keep) { // contrast stretch in place, result stays as grey bytes
+        return slices(bands, function (a, b) { var e = Math.min(n, b * band * w); for (var q = a * band * w; q < e; q++) { var v2 = (lum[q] - lo) * sc; lum[q] = v2 < 0 ? 0 : v2 > 255 ? 255 : v2 | 0; } }).then(function () { cv.__gray = lum; return cv; });
+      }
+      return slices(bands, function (a, b) { for (var k = a; k < b; k++) { var y0 = k * band, rows = Math.min(band, h - y0), im = ctx.createImageData(w, rows), d = im.data, o = y0 * w; for (var i2 = 0, j = 0; i2 < d.length; i2 += 4, j++) { var q = Math.max(0, Math.min(255, (lum[o + j] - lo) * sc)) | 0; d[i2] = d[i2 + 1] = d[i2 + 2] = q; d[i2 + 3] = 255; } ctx.putImageData(im, 0, y0); } }).then(function () { return cv; });
     }).catch(function () { return cv; });
   }
   function enhanceCanvas(cv) {
@@ -384,7 +391,8 @@
       var er = new Error(m); er.liOcrEngine = true; throw er;
     });
   }
-  function scaleCv(cv, maxSide) { var sc = Math.min(1, maxSide / Math.max(cv.width, cv.height)); if (sc >= 1) return cv; var c = document.createElement('canvas'); c.width = Math.round(cv.width * sc); c.height = Math.round(cv.height * sc); var g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(cv, 0, 0, c.width, c.height); return c; }
+  var OCR_SIDE = 1600; // the page picture given to the Android reader (was 1700, after the clean-up)
+  function scaleCv(cv, maxSide) { var sc = Math.min(1, maxSide / Math.max(cv.width, cv.height)); if (sc >= 1) return cv; var c = document.createElement('canvas'); c.width = Math.round(cv.width * sc); c.height = Math.round(cv.height * sc); var g = c.getContext('2d', { willReadFrequently: true }); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high'; g.drawImage(cv, 0, 0, c.width, c.height); return c; }
   function aiGate(onP, noAsk) {
     if (webAvail()) return webGate(onP, noAsk);
     if (!aiAvail()) return Promise.resolve(false);
@@ -421,8 +429,10 @@
     return linesGate.then(function (ok) {
       if (!ok) return null;
       var load = window.liArFix ? window.liArFix.load() : Promise.resolve();
-      return load.then(function () { return enhanceAsync(cv); }).then(function (ecv) {
-        var job = webAvail() ? window.liPP.lines(scaleCv(ecv, 1700), 'auto')
+      var web = webAvail();
+      // Android: shrink first, clean up the smaller picture (fewer pixels to touch); the grey result goes straight to the reader
+      return load.then(function () { if (!web) return enhanceAsync(cv); var sc = scaleCv(cv, OCR_SIDE); return enhanceAsync(sc, { gray: true }).then(function (e2) { e2.__own = sc !== cv; return e2; }); }).then(function (ecv) {
+        var job = web ? window.liPP.lines(ecv, 'auto').then(function (r) { if (ecv.__own) ecv.width = ecv.height = 1; ecv.__gray = null; return r; }, function (e) { if (ecv.__own) ecv.width = ecv.height = 1; ecv.__gray = null; throw e; })
           : canvasPngAsync(ecv, 2400).then(function (png) { return window.liDesk.ocrLines(png, 'auto'); }).then(function (r) { if (!r || r.kind !== 'ok' || !r.text) return null; try { return JSON.parse(r.text); } catch (e) { return null; } });
         return job.then(function (r) {
           if (!r || !r.rows || !r.w) return null;
@@ -509,10 +519,11 @@
         if (!cv) return;
         if (!useAI) return tessPage(i, cv);
         if (webAvail()) {
-          return enhanceAsync(cv).then(function (ecv) {
-          var c2 = scaleCv(ecv, 1700);
-          var once = function () { return window.liPP.page(c2, 'auto'); };
-          return once().catch(function () { return once(); }).then(function (md) { if (c2 !== cv) c2.width = c2.height = 1; cv.width = cv.height = 1; return { kind: 'ok', text: md }; }, function (e) { return { kind: 'err', why: whyMsg(e) }; }).then(handleAi(i));
+          // shrink to the reader's size first (the big canvas is released at once), then clean up the smaller picture; the grey result goes straight to the reader
+          var c2 = scaleCv(cv, OCR_SIDE); if (c2 !== cv) cv.width = cv.height = 1;
+          return enhanceAsync(c2, { gray: true }).then(function (ecv) {
+          var once = function () { return window.liPP.page(ecv, 'auto'); };
+          return once().catch(function () { return once(); }).then(function (md) { ecv.__gray = null; ecv.width = ecv.height = 1; return { kind: 'ok', text: md }; }, function (e) { ecv.__gray = null; ecv.width = ecv.height = 1; return { kind: 'err', why: whyMsg(e) }; }).then(handleAi(i));
           });
         }
         // Windows: the clean-up runs in slices (the window stays responsive) and the PNG is encoded off the main thread
