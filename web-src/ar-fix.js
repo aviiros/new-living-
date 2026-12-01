@@ -2,7 +2,8 @@
    A word that is not in the word list is changed only when exactly ONE single-letter swap gives a known word.
    Word list: Ayaspell Arabic (GPL 2 / LGPL 2.1 / MPL 1.1), stems without marks, ar-words.txt.gz. */
 (function (root) {
-  var norm = function (w) { return w.replace(/[ً-ٰٟـ]/g, '').replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه'); };
+  var DROP = /[\u064B-\u065F\u0670\u0640]/;   // marks (fatha ... superscript alef) and tatweel: they take no place in the normalised word
+  var norm = function (w) { return w.replace(/[\u064B-\u065F\u0670\u0640]/g, '').replace(/[\u0623\u0625\u0622\u0671]/g, '\u0627').replace(/\u0649/g, '\u064A').replace(/\u0629/g, '\u0647'); };
   var G = ['بتثني', 'جحخ', 'دذ', 'رز', 'سش', 'صض', 'طظ', 'عغ', 'فق', 'وؤ', 'اله', 'مه'];
   var SW = {}; G.forEach(function (g) { for (var i = 0; i < g.length; i++) SW[g[i]] = g.replace(g[i], ''); });
   var PRE = ['', 'و', 'ف', 'ب', 'ل', 'ك', 'ال', 'وال', 'بال', 'كال', 'فال', 'لل', 'ولل', 'س', 'ي', 'ت', 'ن', 'ا', 'سي', 'ست', 'وي', 'وت', 'ون', 'ول', 'وب', 'فا'];
@@ -15,17 +16,19 @@
       return false;
     };
     var word = function (raw) {
-      if (/[ً-ٟ]/.test(raw)) return raw;               // marked words are left alone
+      if (/[\u064B-\u065F\u0670]/.test(raw)) return raw;              // marked words are left alone (including a superscript alef)
       var w = norm(raw); if (w.length < 4 || known(w)) return raw;
+      var at = []; for (var q = 0; q < raw.length; q++) if (!DROP.test(raw[q])) at.push(q);   // place of each normalised letter in the raw word (tatweel is skipped)
+      if (at.length !== w.length) return raw;          // the two strings must line up one to one, otherwise do not touch the word
       var hit = null, n = 0;
       for (var i = 0; i < w.length; i++) { var alt = SW[w[i]]; if (!alt) continue;
         for (var k = 0; k < alt.length; k++) { var c = w.slice(0, i) + alt[k] + w.slice(i + 1); if (known(c)) { if (hit !== c) n++; hit = c; } } }
       if (n !== 1) return raw;
       // apply the swap to the original letters, keeping its own forms (ة ى أ ...)
-      for (var x = 0; x < raw.length; x++) { var rn = norm(raw[x]); if (rn !== hit[x] && rn.length === 1) return raw.slice(0, x) + hit[x] + raw.slice(x + 1); }
+      for (var x = 0; x < w.length; x++) { if (w[x] !== hit[x]) { var at0 = at[x]; return raw.slice(0, at0) + hit[x] + raw.slice(at0 + 1); } }
       return raw;
     };
-    return { known: known, fix: function (text) { return String(text).replace(/[ء-ي]+/g, word); } };
+    return { known: known, fix: function (text) { return String(text).replace(/[\u0621-\u064A\u0671\u0640\u064B-\u065F\u0670]+/g, word); } };
   }
   root.liArFixMake = make; root.liArFixNorm = norm;
   var inst = null, pending = null;
