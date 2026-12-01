@@ -34,10 +34,13 @@ const srv = http.createServer((q, r) => { let f = path.join(root, decodeURICompo
   // Times are of this CI machine, not of a phone. Heap = JS heap only (the WASM memory of the runtime is not in it).
   const VARIANTS = { old_1600_pad0: { detLong: 1600, recPad: 0, noRecover: true }, det1600_pad1: { detLong: 1600, recPad: 1, noRecover: true }, det1280_pad1: { detLong: 1280, recPad: 1, noRecover: true }, det1024_pad1: { detLong: 1024, recPad: 1, noRecover: true }, default_1280_recover: {}, default_autoDetLatin: { autoDet: 'latin' } };
   out.ab = {};
-  for (const [vn, opt] of Object.entries(VARIANTS)) {
+  // scale 1: the test pages as they are (1100 px wide, so the detector size hardly matters); scale 0.6: the same page drawn at 60% on a 1700 x 1300 sheet
+  // = small text on a big page (like a dense A4 page), the case where the detector size and the 1600 recovery matter
+  for (const sc of [1, 0.6]) for (const [vn0, opt] of Object.entries(VARIANTS)) {
+    const vn = vn0 + (sc === 1 ? '' : '@' + sc);
     await pg.evaluate((o) => window.liPP._set(o), opt); let s2 = 0, ms = 0, dets = 0, rec = 0, heap = 0, k2 = 0; const per = {};
     for (const [k, v] of T.JOBS) {
-      const r = await pg.evaluate(async ([lines, deg]) => { const url = window.__mkPage(lines, false, deg), img = new Image(); await new Promise((ok) => { img.onload = ok; img.src = url; }); const cv = document.createElement('canvas'); cv.width = img.width; cv.height = img.height; cv.getContext('2d').drawImage(img, 0, 0); const md = await window.liPP.page(cv, 'auto'); const l = window.liPP._last(); return { md, l, heap: (performance.memory || {}).usedJSHeapSize || 0, w: img.width, h: img.height }; }, [T.PAGES[k], v === 'deg']);
+      const r = await pg.evaluate(async ([lines, deg, sc]) => { const url = window.__mkPage(lines, false, deg), img = new Image(); await new Promise((ok) => { img.onload = ok; img.src = url; }); const cv = document.createElement('canvas'); if (sc === 1) { cv.width = img.width; cv.height = img.height; cv.getContext('2d').drawImage(img, 0, 0); } else { cv.width = 1700; cv.height = 1300; const g = cv.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, 1700, 1300); g.drawImage(img, 0, 0, img.width * sc, img.height * sc); } const md = await window.liPP.page(cv, 'auto'); const l = window.liPP._last(); return { md, l, heap: (performance.memory || {}).usedJSHeapSize || 0, w: cv.width, h: cv.height }; }, [T.PAGES[k], v === 'deg', sc]);
       const e = T.cer(T.PAGES[k].join(' '), r.md); per[k + '_' + v] = { cer: e, ms: r.l.ms, dets: r.l.dets, recovered: r.l.recovered, script: r.l.script, size: r.w + 'x' + r.h }; s2 += e; ms += r.l.ms; dets += r.l.dets; rec += r.l.recLines; heap = Math.max(heap, r.heap); k2++;
     }
     out.ab[vn] = { meanCER: Math.round(s2 / k2 * 10) / 10, totalSec: Math.round(ms / 100) / 10, dets, recLines: rec, peakJsHeapMB: Math.round(heap / 1048576), per };
@@ -48,6 +51,6 @@ const srv = http.createServer((q, r) => { let f = path.join(root, decodeURICompo
 
   console.log(JSON.stringify(out, null, 1));
   fs.writeFileSync('pp-web-report.json', JSON.stringify(out, null, 1));
-  const ok = out.haveAfter && Object.values(out.yml).every((y) => y.dictSame) && out.meanCER < 8 && out.lines.n >= 1 && out.lines.inside && out.ab.default_1280_recover.meanCER <= out.ab.old_1600_pad0.meanCER + 1.0;
+  const ok = out.haveAfter && Object.values(out.yml).every((y) => y.dictSame) && out.meanCER < 8 && out.lines.n >= 1 && out.lines.inside && out.ab.default_1280_recover.meanCER <= out.ab.old_1600_pad0.meanCER + 1.0 && out.ab['default_1280_recover@0.6'].meanCER <= out.ab['old_1600_pad0@0.6'].meanCER + 1.0;
   await b.close(); srv.close(); process.exit(ok ? 0 : 1);
 })().catch((e) => { console.error(e); process.exit(2); });
