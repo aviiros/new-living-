@@ -1177,12 +1177,14 @@
     var LS = { on: false, tok: 0 };
     function lsay(on) { try { parent.postMessage({ liBook: 1, type: 'plisten-state', on: on }, '*'); } catch (e) {} }
     function lchunks(t) {
+      var TP = parent.liTtsPrep || window.liTtsPrep; if (TP) return TP.chunks(t);
       var out = [], re = /[^.!?؟۔…\n]+[.!?؟۔…]*\s*/g, m, c = '';
       while ((m = re.exec(t))) { var x = m[0]; while (x.length > 240) { var cut = x.lastIndexOf(' ', 220); if (cut < 80) cut = 220; if (c) { out.push(c); c = ''; } out.push(x.slice(0, cut)); x = x.slice(cut); } if ((c + x).length > 220 && c) { out.push(c); c = x; } else c += x; }
       if (c.trim()) out.push(c); out = out.filter(function (x) { return /[A-Za-z0-9\u00C0-\u024F\u0600-\u06FF]/.test(x); }); return out;
     }
     function llang(t) {
-      if (/[؀-ۿ]/.test(t)) return 'ar'; var l = ' ' + t.slice(0, 1500).toLowerCase() + ' ', best = 'en', bs = 0;
+      var TP = parent.liTtsPrep || window.liTtsPrep;
+      if (TP ? TP.lang(t, 'en') === 'ar' : /[؀-ۿ]/.test(t)) return 'ar'; var l = ' ' + t.slice(0, 1500).toLowerCase() + ' ', best = 'en', bs = 0;
       var W = { fr: [' le ', ' la ', ' les ', ' des ', ' est ', ' une '], es: [' el ', ' los ', ' que ', ' una ', ' es ', ' por '], it: [' il ', ' che ', ' di ', ' una ', ' è ', ' per '], id: [' yang ', ' dan ', ' di ', ' ini ', ' itu ', ' dengan '], en: [' the ', ' and ', ' of ', ' to ', ' is ', ' in '] };
       Object.keys(W).forEach(function (k) { var c = 0; W[k].forEach(function (w) { c += l.split(w).length - 1; }); if (c > bs) { bs = c; best = k; } }); return best;
     }
@@ -1258,8 +1260,8 @@
           if (!t) { LS.note = { n: pn, at: Date.now() }; lpanel(); top(); return; }
           var cs = lchunks(t), lg = llang(t), G = {}; try { G = JSON.parse(parent.localStorage.getItem('li-dock') || '{}') || {}; } catch (e) {}
           cs.forEach(function (c, k) {
-            var u = new SpeechSynthesisUtterance(c); u.__g = 'p' + pn; u.lang = lg === 'ar' ? 'ar-SA' : lg; u.rate = G.rate || 1; u.volume = (G.vol == null ? 1 : G.vol); LS.lg = lg;
-            try { var vs = (window.speechSynthesis.getVoices() || []).filter(function (v) { return (v.lang || '').toLowerCase().indexOf(lg) === 0; }); var pick = vs.filter(function (v) { return v.name === G.voice; })[0] || vs[0]; if (pick) { u.voice = pick; u.lang = pick.lang; } } catch (e) {}
+            var TP = parent.liTtsPrep || window.liTtsPrep, cl = TP ? TP.lang(c, lg) : lg, u = new SpeechSynthesisUtterance(c); u.__g = 'p' + pn; u.lang = cl === 'ar' ? 'ar-SA' : cl; u.rate = G.rate || 1; u.volume = (G.vol == null ? 1 : G.vol); LS.lg = lg;
+            try { var all = window.speechSynthesis.getVoices() || [], pick; if (TP) pick = TP.pickVoice(all, cl, G.voice); else { var vs = all.filter(function (v) { return (v.lang || '').toLowerCase().indexOf(lg) === 0; }); pick = vs.filter(function (v) { return v.name === G.voice; })[0] || vs[0]; } if (pick) { u.voice = pick; u.lang = pick.lang; } } catch (e) {}
             var fin = false; Q.out++;
             u.onstart = function () { if (k === 0 && LS.on && tok === LS.tok) { LS.cur = Q.cur = pn; lpanel(); try { window.__pgo && window.__pgo(pn); } catch (e) {} top(); } };
             var done = function () { if (fin) return; fin = true; Q.out--; if (!LS.on || tok !== LS.tok) return; top(); };
@@ -1342,7 +1344,7 @@
   function revokeLive() { live.forEach(function (u) { URL.revokeObjectURL(u); }); live = []; }
   function frameSrc(b) {
     revokeLive(); var lang = (lib.settings.lang || 'ar') === 'ar' ? 'ar' : 'en';
-    if (b.format === 'html' || b.format === 'epub') return Promise.all([fGet(b.id + '/index.html'), INJECT_JS ? INJECT_JS : Promise.all([getText('reader.js'), getText('dock.js').catch(function () { return ''; })]).then(function (x) { return x[0] + '\n' + x[1]; })]).then(function (r) {
+    if (b.format === 'html' || b.format === 'epub') return Promise.all([fGet(b.id + '/index.html'), INJECT_JS ? INJECT_JS : Promise.all([getText('reader.js'), getText('dock.js').catch(function () { return ''; }), getText('tts-prep.js').catch(function () { return ''; })]).then(function (x) { return x[2] + '\n' + x[0] + '\n' + x[1]; })]).then(function (r) {
       INJECT_JS = r[1]; return r[0].text().then(function (h) { return b.orig === 'CBZ' && window.__FMT ? window.__FMT.resolvePages(h, function (n) { return fGet(b.id + '/' + n); }, function (u) { live.push(u); }) : h; }).then(function (h) { var tag = '<script>window.__LI=' + JSON.stringify({ tpl: !!b.tpl, id: b.id, lang: lang, ui: lib.settings.lang || 'ar' }) + ';' + INJECT_JS + '<\/script>', shim = SHIM(b.id);
         h = /<head[^>]*>/i.test(h) ? h.replace(/<head[^>]*>/i, function (m) { return m + shim; }) : shim + h; h = /<\/body>/i.test(h) ? h.replace(/<\/body>/i, function () { return tag + '</body>'; }) : h + tag; return { srcdoc: h }; }); });
     if (b.format === 'audio') return Promise.all([fGet(b.id + '/' + b.file), getText('player.html')]).then(function (r) { var u = URL.createObjectURL(r[0]); live.push(u); var cu = (coverURL[b.id] || {}).u || ''; return { srcdoc: r[1].replace(/book:\/\/__ID__\/__file/g, u).replace(/book:\/\/__ID__\/__cover/g, cu).replace(/__ID__/g, b.id).replace(/__TITLE__/g, b.title.replace(/</g, '&lt;')).replace(/__AUTHOR__/g, (b.author || '').replace(/</g, '&lt;')).replace('__HASCOVER__', b.cover ? '1' : '0').replace(/__LANG__/g, lang) }; });

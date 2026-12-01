@@ -100,14 +100,17 @@
 
   // ---------- listening ----------
   var S = { on: false, paused: false, i: 0, k: 0, tok: 0, stop: Infinity };
+  var TP = function () { try { return window.liTtsPrep || (parent && parent.liTtsPrep) || null; } catch (e) { return window.liTtsPrep || null; } };  // text preparation shared with the PDF audiobook player (tts-prep.js)
   function chunks(t) {
+    var P = TP(); if (P) { var pc = P.chunks(t); return pc.length ? pc : [t]; }
     var out = [], re = /[^.!?؟۔…\n]+[.!?؟۔…]*\s*/g, m, cur2 = '';
     while ((m = re.exec(t))) { var s = m[0]; while (s.length > 240) { var cut = s.lastIndexOf(' ', 220); if (cut < 80) cut = 220; if (cur2) { out.push(cur2); cur2 = ''; } out.push(s.slice(0, cut)); s = s.slice(cut); } if ((cur2 + s).length > 220 && cur2) { out.push(cur2); cur2 = s; } else cur2 += s; }
     if (cur2.trim()) out.push(cur2); return out.length ? out : [t];
   }
   function voices() { try { return SSf() ? SSf().getVoices() || [] : []; } catch (e) { return []; } }
-  function langOf(t) { return /[؀-ۿ]/.test(t) ? 'ar' : ((root.getAttribute('lang') || 'en').slice(0, 2).toLowerCase()); }
+  function langOf(t) { var P = TP(); if (P) return P.lang(t, (root.getAttribute('lang') || 'en').slice(0, 2).toLowerCase()); return /[؀-ۿ]/.test(t) ? 'ar' : ((root.getAttribute('lang') || 'en').slice(0, 2).toLowerCase()); }
   function voiceFor(lang) {
+    var P = TP(); if (P) return P.pickVoice(voices(), lang, G.voice);
     var vs = voices().filter(function (v) { return (v.lang || '').toLowerCase().indexOf(lang) === 0; }); if (!vs.length) return null;
     var pick = G.voice && vs.filter(function (v) { return v.name === G.voice; })[0]; if (pick) return pick;
     vs.sort(function (a, b) { var sa = (/natural|online/i.test(a.name) ? 2 : 0) + (a.localService ? 1 : 0), sb = (/natural|online/i.test(b.name) ? 2 : 0) + (b.localService ? 1 : 0); return sb - sa; }); return vs[0];
@@ -134,7 +137,7 @@
         var ix = Q.ni, info = cs(ix);
         if (Q.nk >= info.c.length) { Q.ni++; Q.nk = 0; continue; }
         (function (ix, k, info) {
-          var u = new SpeechSynthesisUtterance(info.c[k]); u.__g = ix; u.lang = info.lang === 'ar' ? 'ar-SA' : info.lang; u.rate = G.rate || 1; var v = voiceFor(info.lang); if (v) { u.voice = v; u.lang = v.lang; }
+          var u = new SpeechSynthesisUtterance(info.c[k]); u.__g = ix; var cl = TP() ? TP().lang(info.c[k], info.lang) : info.lang; u.lang = cl === 'ar' ? 'ar-SA' : cl; u.rate = G.rate || 1; var v = voiceFor(cl); if (v) { u.voice = v; u.lang = v.lang; }
           var last = k === info.c.length - 1, fin = false;
           u.onstart = function () { if (tok !== S.tok || !S.on) return; S.i = ix; S.k = k; if (shown !== ix) { shown = ix; mark(units[ix]); } };
           function done() { if (fin) return; fin = true; Q.out--; if (tok !== S.tok || !S.on) return; if (last) bset('li-spk', String(ix + 1)); top(); }

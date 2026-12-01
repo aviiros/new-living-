@@ -1,0 +1,26 @@
+// Arabic/Latin text preparation and voice choice for reading aloud (web-src/tts-prep.js). Pure functions: no speech engine is used here.
+import fs from 'fs'; (0, eval)(fs.readFileSync(new URL('../web-src/tts-prep.js', import.meta.url), 'utf8'));
+const T = globalThis.liTtsPrep; let bad = 0; const eq = (a, b, m) => { const ok = JSON.stringify(a) === JSON.stringify(b); if (!ok) bad++; console.log(ok ? 'ok  ' : 'FAIL', m, ok ? '' : JSON.stringify(a) + ' <> ' + JSON.stringify(b)); };
+eq(T.prepare('مرحبا   بكم !!! في  الكتاب ،الجديد .هل أنت جاهز ؟؟'), 'مرحبا بكم! في الكتاب، الجديد. هل أنت جاهز؟', 'spaces, repeated marks, spacing around Arabic punctuation');
+eq(T.prepare('ﻻ ﺑﺪ ﻣﻦ اﻟﻌﻤﻞ'), 'لا بد من العمل', 'Arabic presentation forms become real letters');
+eq(T.prepare('كلمــة'), 'كلمة', 'tatweel removed');
+eq(T.prepare('a‏b‎c'), 'abc', 'invisible direction marks removed');
+eq(T.prepare('wait...'), 'wait…', 'three dots become one ellipsis');
+eq(T.prepare('3.14 and www.site.com'), '3.14 and www.site.com', 'numbers and addresses keep their dots');
+eq(T.prepare('عنوان\nنص الفقرة'), 'عنوان. نص الفقرة', 'a line without a mark gets a boundary');
+eq(T.prepare('inter-\nnational'), 'international', 'hyphenated line break in Latin');
+eq(T.chunks('قيمة π هي 3.14 تقريبا. ثم ذهب د. أحمد إلى السوق.', 30), ['قيمة π هي 3.14 تقريبا.', 'ثم ذهب د. أحمد إلى السوق.'], 'no cut inside 3.14 or after د.');
+eq(T.chunks('Dr. Smith met Mr. Jones. They left.', 30), ['Dr. Smith met Mr. Jones.', 'They left.'], 'Latin abbreviations');
+const long = Array.from({ length: 12 }, (_, i) => 'كلمة' + i).join(' ') + '، ' + Array.from({ length: 12 }, (_, i) => 'جملة' + i).join(' ') + '.';
+const lc = T.chunks(long, 80); eq(lc.every((x) => x.length <= 80) && lc.length >= 2 && /[،]$/.test(lc[0]), true, 'a long sentence is cut at the Arabic comma, pieces within the limit');
+eq(T.chunks('...  ---').length, 0, 'text without letters gives no chunk');
+eq(T.lang('Hello world ثم', 'ar'), 'en', 'mostly Latin text in an Arabic book is read with the Latin voice');
+eq(T.lang('كتاب جميل hello', 'en'), 'ar', 'mostly Arabic text is Arabic');
+eq(T.lang('123', 'fr'), 'fr', 'digits only: the book language');
+const V = (name, lang, local) => ({ name, lang, localService: local });
+const vs = [V('ar-xa-x-arc-network', 'ar-XA', false), V('Arabic Egypt', 'ar-EG', true), V('Arabic Saudi', 'ar-SA', true), V('English', 'en-US', true)];
+eq(T.pickVoice(vs, 'ar').name, 'Arabic Saudi', 'Arabic: offline voice first, then the usual region');
+eq(T.pickVoice(vs, 'ar', 'ar-xa-x-arc-network').name, 'ar-xa-x-arc-network', 'the saved voice wins');
+eq(T.pickVoice(vs, 'fr'), null, 'no voice for the language -> null');
+eq(T.pickVoice([V('ar-network', 'ar-XA', false)], 'ar').name, 'ar-network', 'only an online voice: still used');
+console.log(bad ? bad + ' FAILED' : 'ALL TTS PREP CHECKS OK'); process.exit(bad ? 1 : 0);
