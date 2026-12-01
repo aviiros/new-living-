@@ -32,7 +32,7 @@ const srv = http.createServer((q, r) => { let f = path.join(root, decodeURICompo
   out.meanCER = Math.round(sum / n * 10) / 10;
   // 3. A/B of the settings on the same pages (the real models): old values (detector 1600, grey padding 0) against the new ones.
   // Times are of this CI machine, not of a phone. Heap = JS heap only (the WASM memory of the runtime is not in it).
-  const VARIANTS = { old_1600_pad0: { detLong: 1600, recPad: 0, noRecover: true }, det1600_pad1: { detLong: 1600, recPad: 1, noRecover: true }, det1280_pad1: { detLong: 1280, recPad: 1, noRecover: true }, det1024_pad1: { detLong: 1024, recPad: 1, noRecover: true }, default_1280_recover: {}, default_autoDetLatin: { autoDet: 'latin' } };
+  const VARIANTS = { old_det5_1600_pad0: { autoDet: 'arabic', detLong: 1600, recPad: 0, noRecover: true }, det5_1280_pad1: { autoDet: 'arabic', detLong: 1280, recPad: 1, noRecover: true }, det6_1600_pad0: { detLong: 1600, recPad: 0, noRecover: true }, det6_1600_pad1: { detLong: 1600, recPad: 1, noRecover: true }, det6_1280_pad0: { detLong: 1280, recPad: 0, noRecover: true }, det6_1280_pad1: { detLong: 1280, recPad: 1, noRecover: true }, det6_1024_pad1: { detLong: 1024, recPad: 1, noRecover: true }, default_app: {} };
   out.ab = {};
   // scale 1: the test pages as they are (1100 px wide, so the detector size hardly matters); scale 0.6: the same page drawn at 60% on a 1700 x 1300 sheet
   // = small text on a big page (like a dense A4 page), the case where the detector size and the 1600 recovery matter
@@ -51,6 +51,6 @@ const srv = http.createServer((q, r) => { let f = path.join(root, decodeURICompo
 
   console.log(JSON.stringify(out, null, 1));
   fs.writeFileSync('pp-web-report.json', JSON.stringify(out, null, 1));
-  const ok = out.haveAfter && Object.values(out.yml).every((y) => y.dictSame) && out.meanCER < 8 && out.lines.n >= 1 && out.lines.inside && out.ab.default_1280_recover.meanCER <= out.ab.old_1600_pad0.meanCER + 1.0 && out.ab['default_1280_recover@0.6'].meanCER <= out.ab['old_1600_pad0@0.6'].meanCER + 1.0;
+  const ok = out.haveAfter && Object.values(out.yml).every((y) => y.dictSame) && out.meanCER < 8 && out.lines.n >= 1 && out.lines.inside && out.ab.default_app.meanCER <= out.ab.old_det5_1600_pad0.meanCER + 1.0 && out.ab['default_app@0.6'].meanCER <= out.ab['old_det5_1600_pad0@0.6'].meanCER + 1.0;
   await b.close(); srv.close(); process.exit(ok ? 0 : 1);
 })().catch((e) => { console.error(e); process.exit(2); });

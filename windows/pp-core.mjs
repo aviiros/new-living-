@@ -203,7 +203,7 @@ export function makeReader(env) {
     if (script === 'latin') { const bx = await det(L); items = mk(bx, await rec(bx, L)); }
     else if (script === 'arabic') { const bx = await det(A), rs = await rec(bx, A); if (A.reverse !== false) fixOrder(rs); items = mk(bx, rs); }
     else {
-      // auto: ONE detection, then a few lines spread over the page are read with the Arabic recognizer to tell the script. Only the boxes are shared:
+      // auto: ONE detection (spec.autoDet = 'latin' uses the Latin-pack detector, which is what the Android app asks for; otherwise the Arabic-pack one, as the Windows reader does), then a few lines spread over the page are read with the Arabic recognizer to tell the script. Only the boxes are shared:
       // a Latin page is read once with the Latin recognizer, an Arabic page once with the Arabic one (no second full pass).
       const bx = await det(spec.autoDet === 'latin' ? L : A), sIdx = sample(bx, 8), srs = await rec(sIdx.map((i) => bx[i]), A), sText = srs.map((x) => x.text).join(' ');
       if (letters(sText) >= 8 && arabicShare(sText) < 0.1) {

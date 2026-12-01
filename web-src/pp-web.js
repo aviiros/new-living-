@@ -8,7 +8,7 @@
     det5: ['PP-OCRv5_mobile_det_onnx', 4826518], recar: ['arabic_PP-OCRv5_mobile_rec_onnx', 7998947]
   };
   var Y = { det6: 'PP-OCRv6_small_det_onnx', rec6: 'PP-OCRv6_small_rec_onnx', det5: 'PP-OCRv5_mobile_det_onnx', recar: 'arabic_PP-OCRv5_mobile_rec_onnx' };
-  var SPEC = { pipelines: { latin: { det: 'det6', detYml: 'det6', rec: 'rec6', recYml: 'rec6' }, arabic: { det: 'det5', detYml: 'det5', rec: 'recar', recYml: 'recar', reverse: true } } };
+  var SPEC = { autoDet: 'latin' /* auto mode finds the lines once, with the Latin-pack detector (CI: small and degraded Arabic text is found far better than with the Arabic-pack one) */, pipelines: { latin: { det: 'det6', detYml: 'det6', rec: 'rec6', recYml: 'rec6' }, arabic: { det: 'det5', detYml: 'det5', rec: 'recar', recYml: 'recar', reverse: true } } };
   var ort = null, core = null, reader = null, sessions = {}, confs = {}, charsC = {}, buffers = {}, chain = Promise.resolve();
   function url(k, f) { return HF + F[k][0] + '/resolve/main/' + f; }
   function cache() { return (window.caches && caches.open) ? caches.open(VER) : Promise.reject(new Error('no-cache')); }
