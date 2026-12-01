@@ -90,6 +90,7 @@
       });
     });
   }
+  var optX = null, last = null; // measuring only (scripts/test-pp-web.js): extra reader settings and the numbers of the last page
   // The picture for the reader: the page clean-up leaves a grey page as one byte per pixel (cv.__gray): no full-size RGBA copy is made for it.
   function image(cv) {
     if (cv.__gray && cv.__gray.length === cv.width * cv.height) return { w: cv.width, h: cv.height, gray: cv.__gray };
@@ -99,8 +100,8 @@
   function page(cv, lang) {
     var run = function () {
       return init().then(function () {
-        return reader(image(cv), lang || 'auto', SPEC);
-      }).then(function (r) { return r.md; });
+        return reader(image(cv), lang || 'auto', optX ? Object.assign({}, SPEC, optX) : SPEC);
+      }).then(function (r) { last = { ms: r.ms, dets: r.dets, recLines: r.recLines, recovered: r.recovered, lines: r.lines, script: r.script, w: r.w, h: r.h }; return r.md; });
     };
     var p = chain.then(run, run); chain = p.catch(function () {}); return p;
   }
@@ -108,7 +109,7 @@
   function lines(cv, lang) {
     var run = function () {
       return init().then(function () {
-        return reader(image(cv), lang || 'auto', SPEC);
+        return reader(image(cv), lang || 'auto', optX ? Object.assign({}, SPEC, optX) : SPEC);
       }).then(function (r) { return { w: r.w, h: r.h, rows: r.rows || [], script: r.script }; });
     };
     var p = chain.then(run, run); chain = p.catch(function () {}); return p;
@@ -124,5 +125,5 @@
     };
     var p = chain.then(run, run); chain = p.catch(function () {}); return p;
   }
-  window.liPP = { have: have, prep: prep, page: page, lines: lines, stop: stop, _stats: function () { return { sessions: Object.keys(sessions).length, stops: stopCount, buffers: Object.keys(buffers).length }; }, parseYml: parseYml, _F: F, _Y: Y };
+  window.liPP = { have: have, prep: prep, page: page, lines: lines, stop: stop, _stats: function () { return { sessions: Object.keys(sessions).length, stops: stopCount, buffers: Object.keys(buffers).length }; }, parseYml: parseYml, _F: F, _Y: Y, _set: function (o) { optX = o; }, _last: function () { return last; } };
 })();
