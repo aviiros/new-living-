@@ -7,8 +7,9 @@
 .cv{width:min(260px,60vw);aspect-ratio:1;margin:0 auto 18px;border-radius:12px;overflow:hidden;box-shadow:0 8px 24px rgba(0,0,0,.28);background:linear-gradient(160deg,#2c4a52,#14262e);display:grid;place-items:center;color:#f0e8d3;font:700 20px Amiri,Georgia,serif;padding:14px}
 .cv img{width:100%;height:100%;object-fit:cover}h1{font:700 24px Amiri,Georgia,serif;margin:6px 0 2px}.a{color:var(--mu);font-size:14px;margin-bottom:16px}
 input[type=range]{width:100%;accent-color:var(--ac)}.t{display:flex;justify-content:space-between;color:var(--mu);font-size:12px;direction:ltr}
-.r{display:flex;justify-content:center;align-items:center;gap:10px;margin:14px 0}button{font:inherit;color:var(--tx);background:none;border:1px solid var(--ln);border-radius:12px;padding:8px 12px;cursor:pointer}button:hover{background:rgba(195,113,76,.12)}
-.play{width:62px;height:62px;border-radius:50%;background:var(--ac);color:#fff;border:0;font-size:24px}.small{font-size:13px}.bm{text-align:start;margin-top:14px;max-height:150px;overflow:auto;border-top:1px solid var(--ln);padding-top:8px}.bm div{display:flex;gap:8px;align-items:center;padding:4px 0;font-size:13px}.bm b{cursor:pointer;color:var(--ac);direction:ltr}.bm span{flex:1}.bm i{cursor:pointer;color:var(--mu);font-style:normal}
+.r{display:flex;justify-content:center;align-items:center;gap:10px;margin:14px 0}button{font:inherit;color:var(--tx);background:none;border:1px solid var(--ln);border-radius:12px;padding:8px 12px;cursor:pointer}button:hover{background:var(--sel,rgba(195,113,76,.12))}
+.play{width:62px;height:62px;border-radius:50%;background:var(--ac);color:var(--on-acc,#fff);border:0;font-size:24px}
+.p{animation:pin .26s cubic-bezier(.22,.8,.24,1) backwards}@keyframes pin{from{opacity:0;transform:translateY(12px)}}:root[data-motion=gentle] .p{animation-name:pfd}@keyframes pfd{from{opacity:0}}:root[data-motion=dynamic] .p{animation-name:ppp}@keyframes ppp{from{opacity:0;transform:translateY(14px) scale(.96)}}:root[data-motion=reduced] .p{animation:none}.small{font-size:13px}.bm{text-align:start;margin-top:14px;max-height:150px;overflow:auto;border-top:1px solid var(--ln);padding-top:8px}.bm div{display:flex;gap:8px;align-items:center;padding:4px 0;font-size:13px}.bm b{cursor:pointer;color:var(--ac);direction:ltr}.bm span{flex:1}.bm i{cursor:pointer;color:var(--mu);font-style:normal}
 </style></head><body><div class="p">
 <div class="cv" id="cv">__TITLE__</div><h1>__TITLE__</h1><div class="a">__AUTHOR__</div>
 <input type="range" id="sk" min="0" max="1000" value="0" aria-label="موضع التشغيل"><div class="t"><span id="cu">0:00</span><span id="du">0:00</span></div>
@@ -21,6 +22,10 @@ if(EN){$('pl').setAttribute('aria-label','Play');$('sk').setAttribute('aria-labe
 if('__HASCOVER__'==='1')$('cv').innerHTML='<img alt="" src="book://__ID__/__cover">';
 function f(t){t=Math.max(0,t|0);var h=t/3600|0,m=(t%3600)/60|0,s=t%60;return(h?h+':'+String(m).padStart(2,'0'):m)+':'+String(s).padStart(2,'0')}
 function P(m){m.liBook=1;parent.postMessage(m,'*')}
+var MAP=[['--bg','--bg'],['--card','--card'],['--tx','--text'],['--mu','--mute'],['--ac','--acc'],['--ol','--olive'],['--ln','--line']];
+/* theme from the library (single theme system: the library sends its resolved tokens) */
+function __liTheme(m){var r=document.documentElement,v=m.vars||{};MAP.forEach(function(p){if(v[p[1]])r.style.setProperty(p[0],v[p[1]])});if(v['--on-acc'])r.style.setProperty('--on-acc',v['--on-acc']);r.setAttribute('data-motion',m.motion||'gentle');r.setAttribute('data-t',m.t||'light')}
+window.addEventListener('message',function(e){var d=e.data;if(d&&d.liCmd==='theme')__liTheme(d)});P({type:'themeReq'});
 function rep(){P({type:'audio',pos:au.currentTime||0,dur:isFinite(au.duration)?au.duration:0,bm:bm})}
 function rb(){$('bm').innerHTML=bm.map(function(b,i){return '<div><b data-t="'+b.t+'">'+f(b.t)+'</b><span>'+(b.note||X('إشارة','Bookmark'))+'</span><i data-d="'+i+'" title="'+X('حذف','Delete')+'">✕</i></div>'}).join('')}
 function perr(m){try{var e=document.getElementById('perr');if(!e){e=document.createElement('div');e.id='perr';e.style.cssText='margin:10px;padding:8px 12px;border-radius:8px;background:#7a1f1f;color:#fff;font-size:14px;text-align:center';document.body.insertBefore(e,document.body.firstChild)}e.textContent=m;P({type:'audio-err',msg:m})}catch(x){}}

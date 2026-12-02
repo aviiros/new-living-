@@ -69,3 +69,41 @@ button:focus-visible,[tabindex]:focus-visible,input:focus-visible,select:focus-v
 
 /* dark-mode details for skins that are dark */
 :root[data-skin=midnight] .chip.on,:root[data-skin=midnight] .ib.on{color:var(--on-acc)}
+
+/* ======================= Phase 2: motion system =======================
+   data-motion on <html>: gentle | fluid | dynamic | reduced.
+   Only opacity/transform are animated, fill-mode is "backwards" so nothing
+   stays transformed afterwards (keeps fixed children, focus and touch intact). */
+:root{--dx:1;--mo-dur:.2s;--mo-ease:cubic-bezier(.22,.8,.24,1);--mo-kf:li-fade;--mo-kf-box:li-fade;--mo-kf-sheet:li-fade;--mo-kf-pop:li-fade}
+:root[dir=rtl]{--dx:-1}
+:root[data-motion=gentle]{--mo-dur:.2s;--mo-kf:li-fade;--mo-kf-box:li-fade;--mo-kf-sheet:li-fade;--mo-kf-pop:li-fade}
+:root[data-motion=fluid]{--mo-dur:.28s;--mo-kf:li-slide;--mo-kf-box:li-rise;--mo-kf-sheet:li-sheet;--mo-kf-pop:li-rise}
+:root[data-motion=dynamic]{--mo-dur:.34s;--mo-ease:cubic-bezier(.3,1.25,.5,1);--mo-kf:li-pop;--mo-kf-box:li-pop;--mo-kf-sheet:li-sheet;--mo-kf-pop:li-pop}
+:root[data-motion=reduced]{--mo-dur:.001s;--mo-kf:none;--mo-kf-box:none;--mo-kf-sheet:none;--mo-kf-pop:none}
+@keyframes li-fade{from{opacity:0}to{opacity:1}}
+@keyframes li-slide{from{opacity:0;transform:translateX(calc(var(--dx)*16px))}to{opacity:1;transform:none}}
+@keyframes li-rise{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
+@keyframes li-pop{from{opacity:0;transform:translateY(14px) scale(.96)}to{opacity:1;transform:none}}
+@keyframes li-sheet{from{opacity:.4;transform:translateY(36px)}to{opacity:1;transform:none}}
+
+/* screens: library sections, home, notes (class toggled by JS when the section changes) */
+.mo-run{animation:var(--mo-kf) var(--mo-dur) var(--mo-ease) backwards}
+/* dialogs: replace the older fixed animations (one animation only, no doubling) */
+.modal.on{animation:li-fade var(--mo-dur) linear backwards}
+.modal.on .box{animation:var(--mo-kf-box) var(--mo-dur) var(--mo-ease) backwards}
+@media(max-width:760px){.modal.on .box{animation:var(--mo-kf-sheet) var(--mo-dur) var(--mo-ease) backwards}}
+.box.mo-swap{animation:li-fade var(--mo-dur) linear backwards!important}
+#reader.on{animation:var(--mo-kf-box) var(--mo-dur) var(--mo-ease) backwards}
+#panel.on,#find.on,#pop.on{animation:var(--mo-kf-pop) var(--mo-dur) var(--mo-ease) backwards}
+:root[data-motion=reduced] .modal.on,:root[data-motion=reduced] .modal.on .box,:root[data-motion=reduced] #reader.on,:root[data-motion=reduced] .box.mo-swap{animation:none!important}
+:root[data-motion=reduced] .tile,:root[data-motion=reduced] .lrow,:root[data-motion=reduced] .card,:root[data-motion=reduced] .thought,:root[data-motion=reduced] #toast{transition:none}
+:root[data-motion=reduced] .skel,:root[data-motion=reduced] .mo-run,:root[data-motion=reduced] #panel.on,:root[data-motion=reduced] #find.on,:root[data-motion=reduced] #pop.on{animation:none!important}
+
+/* ---------- animated brand emblem (home only; the old static watermark moves here) ---------- */
+main{background:none!important;isolation:isolate}
+main::before{content:"";position:fixed;left:50%;top:58%;width:min(64vmin,540px);height:min(64vmin,540px);background:url(assets/watermark.png) center/contain no-repeat;transform:translate(-50%,-50%);pointer-events:none;z-index:-1}
+:root[data-t=dark] main::before{background-image:url(assets/watermark-dark.png)}
+html[data-vw=home]:not([data-motion=reduced]) main::before{animation:li-float 22s ease-in-out infinite;will-change:transform}
+@keyframes li-float{0%,100%{transform:translate(-50%,-50%) rotate(-1.4deg)}50%{transform:translate(-50%,calc(-50% - 9px)) rotate(1.4deg)}}
+/* pause when the app is hidden/minimised, or when a book covers the home screen */
+html[data-live="0"] main::before,body.reading main::before{animation-play-state:paused!important;will-change:auto}

@@ -1,6 +1,11 @@
 // Translations for the interface, keyed by the English text. Missing keys fall back to English.
 window.__I18X={
 "fr": {
+"MOTION": "MOUVEMENT",
+"Gentle": "Doux",
+"Fluid": "Fluide",
+"Dynamic": "Dynamique",
+"Reduced": "Réduit",
 "Theme": "Thème",
 "Apply": "Appliquer",
 "Card": "Carte",
@@ -398,6 +403,11 @@ window.__I18X={
 "Minimize": "Réduire","Open": "Ouvrir"
 },
 "it": {
+"MOTION": "MOVIMENTO",
+"Gentle": "Delicato",
+"Fluid": "Fluido",
+"Dynamic": "Dinamico",
+"Reduced": "Ridotto",
 "Theme": "Tema",
 "Apply": "Applica",
 "Card": "Scheda",
@@ -795,6 +805,11 @@ window.__I18X={
 "Minimize": "Riduci","Open": "Apri"
 },
 "es": {
+"MOTION": "MOVIMIENTO",
+"Gentle": "Suave",
+"Fluid": "Fluido",
+"Dynamic": "Dinámico",
+"Reduced": "Reducido",
 "Theme": "Tema",
 "Apply": "Aplicar",
 "Card": "Tarjeta",
@@ -1192,6 +1207,11 @@ window.__I18X={
 "Minimize": "Minimizar","Open": "Abrir"
 },
 "id": {
+"MOTION": "GERAKAN",
+"Gentle": "Lembut",
+"Fluid": "Mengalir",
+"Dynamic": "Dinamis",
+"Reduced": "Dikurangi",
 "Theme": "Tema",
 "Apply": "Terapkan",
 "Card": "Kartu",
