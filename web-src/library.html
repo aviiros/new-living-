@@ -174,7 +174,8 @@ header.top #langBtn{display:none!important}
 #bgpill{position:fixed;z-index:60;inset-inline-start:12px;bottom:78px;width:min(320px,calc(100vw - 24px));padding:10px 38px 10px 14px;border-radius:14px;background:var(--card,#fbf7ec);color:var(--ink,#1d2b33);border:1px solid var(--line);box-shadow:0 6px 22px rgba(0,0,0,.22);display:none;font-size:12.5px;line-height:1.5}#bgpill.on{display:block}.bgt{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.bgb{height:6px;border-radius:4px;background:var(--line);margin:7px 0 4px;overflow:hidden}.bgb i{display:block;height:100%;background:var(--acc);transition:width .4s}.bgs{opacity:.75}#bgx{position:absolute;top:6px;inset-inline-end:6px;width:28px;height:28px;border:0;background:transparent;font-size:20px;color:inherit;cursor:pointer}@media(min-width:900px){#bgpill{bottom:16px}}
 .libhead{flex-wrap:wrap;row-gap:8px}.libhead .ib{white-space:nowrap}.libhead .ib svg{width:18px;height:18px}.cami{display:inline-flex;vertical-align:middle;margin-inline-end:7px}.cami svg{width:19px;height:19px}#scanBtn{display:inline-flex;align-items:center}
 .aigh{font-size:12.5px;font-weight:700;color:var(--mute);margin:10px 2px 2px}.aist,.aidt{background:var(--sel);border-radius:10px;padding:8px 12px;margin:4px 0 6px;font-size:12.5px;line-height:1.9;display:flex;flex-direction:column;align-items:flex-start;gap:0}.ailn b{font-weight:700}.ailn{overflow-wrap:anywhere}.airow{display:flex;flex-direction:column;align-items:stretch;gap:6px;padding:8px 2px;border-bottom:1px solid var(--line)}.ainf{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}.ainf small{color:var(--mute);font-size:12px;line-height:1.6}.aibt{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-start}.ainote{margin:6px 2px;font-size:12.5px;line-height:1.8;color:var(--mute)}
-</style></head>
+</style>
+<link rel="stylesheet" href="ds.css"></head>
 <body><div id="bgpill"></div>
 <div id="app">
 <aside>
@@ -227,7 +228,9 @@ function da(b){return LANG!=='ar'&&b.authorEn?b.authorEn:(b.author||'')}
 function isFin(b){return b.finished||b.progress>=98}
 window.liToast=function(m){toast(m)};function toast(m){var t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(toast.t);toast.t=setTimeout(function(){t.classList.remove('on')},2600)}
 function setState(s){S=s;applyTheme();render()}function keep(s){S=s;if(!$('#reader').classList.contains('on'))render()}
-function applyTheme(){var t=S.settings.theme,dark=t==='dark'||(t==='system'&&matchMedia('(prefers-color-scheme: dark)').matches);document.documentElement.setAttribute('data-t',dark?'dark':'light');$('#themeBtn').innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 12.8A9 9 0 1111.2 3a7 7 0 009.8 9.8z"/></svg>'+({system:'المظهر: تلقائي',light:'المظهر: فاتح',dark:'المظهر: داكن'}[t])}
+var SKINS=[['paper','ورقي','Paper',['#f5eedd','#fbf7ec','#c3714c','#918e61']],['midnight','منتصف الليل','Midnight',['#0e1626','#16213a','#6f9cff','#7f9bd8']],['botanical','نباتي','Botanical',['#eef2e8','#f8faf3','#5f7f58','#4f6b48']],['pure','نقي','Pure',['#f6f6f7','#ffffff','#2f66d0','#3a4a6b']],['sepia','سيبيا','Sepia',['#f1e4cc','#f8edd8','#a8552c','#6b5a30']],['rosewood','خشب الورد','Rosewood',['#f7ece9','#fdf5f2','#b05a6c','#8a4a58']],['lavender','لافندر','Lavender',['#f1edf7','#faf8fd','#7a5fb0','#5f4a8a']],['romantic','رومانسي كلاسيكي','Romantic Classic',['#f8f1e6','#fffaf1','#8e2f48','#6e2236']]];
+function curSkin(){var k=window.__skinPrev||(S&&S.settings&&S.settings.skin)||'paper';return SKINS.some(function(x){return x[0]===k})?k:'paper'}
+function applyTheme(){var t=S.settings.theme,sk=curSkin(),dark=t==='dark'||(t==='system'&&matchMedia('(prefers-color-scheme: dark)').matches);if(sk==='midnight')dark=true;else if(sk!=='paper')dark=false;document.documentElement.setAttribute('data-skin',sk);document.documentElement.setAttribute('data-t',dark?'dark':'light');$('#themeBtn').innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 12.8A9 9 0 1111.2 3a7 7 0 009.8 9.8z"/></svg>'+({system:'المظهر: تلقائي',light:'المظهر: فاتح',dark:'المظهر: داكن'}[t])}
 function fmtMin(m){m=Math.round(m);var en=LANG!=='ar';if(m<1)return en?T('','under a minute'):'أقل من دقيقة';var h=m/60|0,r=m%60;return (h?AR(h)+(en?' h ':' س '):'')+(r?AR(r)+(en?' min':' د'):'')}
 function left(b){if(b.format==='audio'&&b.audio&&b.audio.dur)return fmtMin((b.audio.dur-b.audio.pos)/60/(1));if((b.format==='html'||b.format==='epub')&&b.words>0)return fmtMin(b.words/200*(1-b.progress/100));return ''}
 function cover(b){var inner;
@@ -356,7 +359,7 @@ var LANGS=[['ar','العربية'],['en','English'],['fr','Français'],['es','Es
 function setLang(l,persist){LANG=LANGS.some(function(x){return x[0]===l})?l:'ar';var h=document.documentElement;h.lang=LANG;h.dir=LANG==='ar'?'rtl':'ltr';
   [].forEach.call(document.querySelectorAll('.lang button'),function(b){b.classList.toggle('on',b.dataset.lang===LANG)});
   loc(document.body);document.title='Living Ideas';mo.takeRecords();if(persist)window.api.settings({lang:LANG}).then(function(s){S=s;render();loc(document.body);if(window.__aiOpen){aiLastHtml='';aiDraw()}});else{render();if(window.__aiOpen){aiLastHtml='';aiDraw()}}}
-window.__liLang=function(l){setLang(l,true)};
+window.__liLang=function(l){setLang(l,true)};window.__liSkinDlg=function(){skinDlg()};window.__liSet=function(o){return window.api.settings(o).then(function(x){setState(x);return x})};window.__liClose=function(){closeModal()};window.__liLangNP=function(l){setLang(l,false)};window.__liSettingsDlg=function(){settingsDlg()};
 function untranslated(){var out=[],w=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);var n;while((n=w.nextNode())){if(n.parentElement&&n.parentElement.closest('[data-noloc],script,style,#frame,#pframe'))continue;if(/[\u0600-\u06FF]/.test(n.nodeValue))out.push(n.nodeValue.trim())}
   [].forEach.call(document.querySelectorAll('[title],[placeholder],[aria-label],[alt]'),function(e){if(e.closest('[data-noloc]'))return;ATTRS.forEach(function(a){var v=e.getAttribute(a);if(v&&/[\u0600-\u06FF]/.test(v))out.push('@'+a+':'+v)})});return out}
 // ---------- reader ----------
@@ -555,7 +558,7 @@ function bookMenu(id,x,y){var b=S.books.filter(function(z){return z.id===id})[0]
   it.push('-',{t:isFin(b)?'وضع علامة «لم أنهِه»':'وضع علامة «أنهيتُه»',f:function(){setFin(b,!isFin(b))}},{t:'تعديل البيانات والتقييم…',f:function(){edit(b)}},{t:'تغيير الغلاف…',f:function(){window.api.setCover(id).then(setState)}},'-');
   it.push({t:'تصدير الملاحظات (Markdown)',f:function(){window.api.exportNotes(id)}},{t:'حفظ نسخة من الكتاب…',f:function(){window.api.exportBook(id)}},{t:'نسخ العنوان والمؤلف',f:function(){window.api.copy(dt(b)+(da(b)?' — '+da(b):'')).then(function(){toast('تم النسخ')})}},(window.api.platform==='android'?null:{t:'إظهار الملف في المجلد',f:function(){window.api.reveal(id)}}),'-');
   it.push({t:b.hidden?'إظهار في المكتبة':'إخفاء من المكتبة',f:function(){window.api.update(id,{hidden:!b.hidden}).then(setState)}},{t:'إزالة من المكتبة…',danger:1,f:function(){confirmBox('إزالة «'+dt(b)+'» من المكتبة؟','يُحذف الكتاب وملاحظاته من هذا البرنامج، ولا يُمسّ ملفك الأصلي.','إزالة',function(){window.api.remove(id).then(setState)})}});menu(x,y,it)}
-function modal(h){$('#box').innerHTML=h+'<button class="mx" id="mxClose" aria-label="'+T('إغلاق','Close')+'">×</button>';$('#modal').classList.add('on');var x=$('#mxClose');if(x)x.onclick=closeModal}function closeModal(){$('#modal').classList.remove('on');window.__aiOpen=false}
+function modal(h){$('#box').innerHTML=h+'<button class="mx" id="mxClose" aria-label="'+T('إغلاق','Close')+'">×</button>';$('#modal').classList.add('on');var x=$('#mxClose');if(x)x.onclick=closeModal}function closeModal(){$('#modal').classList.remove('on');window.__aiOpen=false;if(window.__skinPrev){window.__skinPrev=null;applyTheme()}}
 document.addEventListener('keydown',function(e){if(e.key==='Escape'&&$('#modal').classList.contains('on')&&!window.__liBusyOn)closeModal()});
 function ask(t,l,v,cb){modal('<h3>'+esc(t)+'</h3><label>'+esc(l)+'</label><input type="text" id="mi" value="'+esc(v)+'"><div class="acts"><button class="btn primary" id="ok">حسناً</button><button class="btn" id="no">إلغاء</button></div>');var i=$('#mi');i.focus();i.select();var go=function(){var x=i.value.trim();closeModal();if(x)cb(x)};$('#ok').onclick=go;$('#no').onclick=closeModal;i.onkeydown=function(e){if(e.key==='Enter')go();if(e.key==='Escape')closeModal()}}
 function edit(b){var r=b.rating||0;modal('<h3>تعديل البيانات</h3><label>العنوان</label><input type="text" id="e1" value="'+esc(b.title)+'"><label>المؤلف</label><input type="text" id="e2" value="'+esc(b.author)+'"><label>السلسلة (اختياري)</label><input type="text" id="e3" value="'+esc(b.series||'')+'"><label>تقييمك</label><div class="stars" id="st">'+[1,2,3,4,5].map(function(n){return '<button data-s="'+n+'" class="'+(n<=r?'on':'')+'" aria-label="'+n+'">★</button>'}).join('')+'</div><div class="acts"><button class="btn primary" id="ok">حفظ</button><button class="btn" id="no">إلغاء</button></div>');
@@ -855,10 +858,21 @@ window.__liScanAsk=function(n){return new Promise(function(res){
 })};
 function langDlg(){modal('<div id="sheet"><h3>'+T('اللغة','Language')+'</h3><div class="chips" style="margin-top:12px">'+LANGS.map(function(x){return '<button class="chip'+(LANG===x[0]?' on':'')+'" data-lg="'+x[0]+'">'+x[1]+'</button>'}).join('')+'</div><div class="acts"><button class="btn" id="no">'+T('إغلاق','Close')+'</button></div></div>');
   $('#no').onclick=closeModal;$('#box').onclick=function(e){var b=e.target.closest('[data-lg]');if(!b)return;closeModal();setLang(b.dataset.lg,true)}}
+function skinDlg(){var sel=curSkin(),nm=function(x){return LANG==='ar'?x[1]:x[2]};
+  var cur=sel;
+  function sw(x){return '<span class="sw">'+x[3].map(function(c){return '<i style="background:'+c+'"></i>'}).join('')+'</span>'}
+  modal('<div id="sheet"><h3>'+T('الثيم','Theme')+'</h3><div class="skins">'+SKINS.map(function(x){return '<button class="skin-b'+(x[0]===sel?' on':'')+'" data-k="'+x[0]+'">'+sw(x)+'<span>'+esc(nm(x))+'</span></button>'}).join('')+'</div>'
+   +'<div class="skin-prev"><b>'+T('فكرة تعيش','A living idea')+'</b><small>'+T('هكذا سيبدو التطبيق كله بهذا الثيم.','This is how the whole app will look with this theme.')+'</small><div class="pv-row"><span class="pv-a">'+T('تطبيق','Apply')+'</span><span class="pv-c">'+T('بطاقة','Card')+'</span></div></div>'
+   +'<div class="skin-note">'+T('ألوان صفحة القراءة وتفضيلاتها مستقلة عن الثيم.','Reading page colours and reading preferences stay independent of the theme.')+'</div>'
+   +'<div class="acts"><button class="btn" id="skNo">'+T('إلغاء','Cancel')+'</button><button class="btn primary" id="skOk">'+T('تطبيق','Apply')+'</button></div></div>');
+  $('#box').onclick=function(e){var b=e.target.closest('.skin-b');if(!b)return;cur=b.dataset.k;window.__skinPrev=cur;applyTheme();[].forEach.call($('#box').querySelectorAll('.skin-b'),function(z){z.classList.toggle('on',z===b)})};
+  $('#skNo').onclick=function(){window.__skinPrev=null;applyTheme();settingsDlg()};
+  $('#skOk').onclick=function(){window.__skinPrev=null;window.api.settings({skin:cur}).then(function(x){setState(x);settingsDlg()})}}
 function settingsDlg(){window.__aiOpen=false;var s=S.settings,th=s.theme||'system',sp=s.splash||'always';
   var ch=function(k,v,cur,lab){return '<button class="chip'+(cur===v?' on':'')+'" data-sa="'+k+'" data-v2="'+v+'">'+lab+'</button>'};
   modal('<div id="sheet"><h3>'+T('الإعدادات','Settings')+'</h3>'
    +'<div class="sh">'+T('المظهر','APPEARANCE')+'</div><div class="chips">'+ch('theme','system',th,T('تلقائي','Auto'))+ch('theme','light',th,T('فاتح','Light'))+ch('theme','dark',th,T('داكن','Dark'))+'</div>'
+   +'<button class="srow" data-sa="skin">'+T('الثيم','Theme')+'<small>'+esc(SKINS.filter(function(x){return x[0]===curSkin()})[0][LANG==='ar'?1:2])+' ›</small></button>'
    +'<div class="sh">'+T('اللغة','LANGUAGE')+'</div><div class="chips">'+LANGS.map(function(x){return ch('lang',x[0],LANG,x[1])}).join('')+'</div>'
    +'<div class="sh">'+T('شاشة البداية','SPLASH SCREEN')+'</div><div class="chips">'+ch('splash','always',sp,T('كل مرة','Every launch'))+ch('splash','once',sp,T('مرة واحدة','Once'))+ch('splash','off',sp,T('إيقاف','Off'))+'</div>'
    +'<div class="sh">'+T('القراءة','READING')+'</div>'
@@ -879,6 +893,7 @@ function settingsDlg(){window.__aiOpen=false;var s=S.settings,th=s.theme||'syste
   $('#no').onclick=closeModal;
   $('#box').onclick=function(e){var b=e.target.closest('[data-sa]');if(!b)return;var k=b.dataset.sa,v=b.dataset.v2;
     if(k==='theme'){window.api.settings({theme:v}).then(function(x){setState(x);settingsDlg()})}
+    else if(k==='skin'){skinDlg()}
     else if(k==='lang'){closeModal();setLang(v,true)}
     else if(k==='splash'){window.api.settings({splash:v}).then(function(x){setState(x);settingsDlg()})}
     else if(k==='aq'){closeModal();window.liAudioDlg()}else if(k==='stats'){closeModal();window.liStatsDlg()}else if(k==='timers'){closeModal();window.liTimersDlg()}else if(k==='packs'){closeModal();window.liPacksDlg()}else if(k==='goals'){closeModal();goalDlg()}else if(k==='saved'){closeModal();savedDlg()}

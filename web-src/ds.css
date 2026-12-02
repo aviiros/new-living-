@@ -1,0 +1,71 @@
+/* Living Ideas design system: tokens, typography, components, eight themes.
+   Loaded after the inline library styles so tokens here refine them.
+   Skin = whole-app palette (data-skin on <html>). Reader paper colors stay separate. */
+@font-face{font-family:"Plex UI";src:url(fonts/PlexAr-Regular.ttf);font-weight:400;font-display:swap}
+@font-face{font-family:"Plex UI";src:url(fonts/PlexAr-SemiBold.ttf);font-weight:600 700;font-display:swap}
+
+:root{
+  /* type */
+  --ui:"Plex UI","Segoe UI",Tahoma,system-ui,sans-serif;
+  --ser:Amiri,"EB Garamond",Georgia,serif;
+  --fs-xs:11.5px;--fs-sm:13px;--fs-md:15px;--fs-lg:18px;--fs-xl:24px;--fs-2xl:32px;
+  --lh-ui:1.55;--lh-read:1.85;
+  /* spacing 4px scale */
+  --s1:4px;--s2:8px;--s3:12px;--s4:16px;--s5:24px;--s6:32px;--s7:48px;
+  /* shape */
+  --r-sm:8px;--r-md:12px;--r-lg:18px;--r-pill:99px;
+  /* motion (Phase 2 switches these) */
+  --dur:.22s;--dur-lg:.38s;--ease-out:cubic-bezier(.22,.8,.24,1);
+  --focus:0 0 0 3px color-mix(in srgb,var(--acc) 38%,transparent);
+  --on-acc:#fff;
+}
+body{font-family:var(--ui);line-height:var(--lh-ui);font-size:var(--fs-md);letter-spacing:0}
+h1,h2,h3,.sh+.title,.ttl{font-family:var(--ser)}
+:lang(ar) body,body:lang(ar){line-height:1.7}
+button,.btn,.chip,input,select,textarea{font-family:var(--ui)}
+.btn,.chip,.ib,.srow,.card,.box,.modal .box,#sheet{transition:background var(--dur) var(--ease-out),border-color var(--dur) var(--ease-out),box-shadow var(--dur) var(--ease-out),transform var(--dur) var(--ease-out),color var(--dur) var(--ease-out)}
+button:focus-visible,[tabindex]:focus-visible,input:focus-visible,select:focus-visible{outline:none;box-shadow:var(--focus)}
+.btn{border-radius:var(--r-md)}
+.chip{border-radius:var(--r-pill)}
+.modal .box,#box{border-radius:var(--r-lg)}
+.chip.on,.ib.on{color:var(--on-acc)}
+
+/* ---------- empty / loading states ---------- */
+.empty-state{display:flex;flex-direction:column;align-items:center;gap:var(--s3);text-align:center;padding:var(--s6) var(--s4);color:var(--mute)}
+.empty-state svg{width:56px;height:56px;opacity:.55;stroke:var(--acc)}
+.skel{background:linear-gradient(90deg,var(--bg2),var(--card),var(--bg2));background-size:200% 100%;animation:li-skel 1.4s linear infinite;border-radius:var(--r-sm)}
+@keyframes li-skel{to{background-position:-200% 0}}
+.li-bar{height:6px;border-radius:var(--r-pill);background:var(--line);overflow:hidden}
+.li-bar>i{display:block;height:100%;width:0;background:var(--acc);border-radius:inherit;transition:width .3s var(--ease-out)}
+@media (prefers-reduced-motion:reduce){.skel{animation:none}}
+
+/* ---------- theme picker ---------- */
+.skins{display:grid;grid-template-columns:repeat(4,1fr);gap:var(--s2)}
+@media(max-width:520px){.skins{grid-template-columns:repeat(2,1fr)}}
+.skin-b{display:flex;flex-direction:column;gap:6px;align-items:stretch;padding:6px;border:2px solid var(--line);background:var(--card);border-radius:var(--r-md);text-align:center;font-size:var(--fs-xs)}
+.skin-b.on{border-color:var(--acc)}
+.skin-b .sw{display:flex;height:34px;border-radius:var(--r-sm);overflow:hidden;border:1px solid rgba(0,0,0,.12)}
+.skin-b .sw i{flex:1}
+.skin-note{font-size:var(--fs-xs);color:var(--mute);margin-top:var(--s2)}
+.skin-prev{margin-top:var(--s3);padding:var(--s3);border-radius:var(--r-md);border:1px solid var(--line);background:var(--bg);color:var(--text)}
+.skin-prev b{font-family:var(--ser);font-size:var(--fs-lg);display:block}
+.skin-prev small{color:var(--mute)}
+.skin-prev .pv-row{display:flex;gap:var(--s2);margin-top:var(--s2);align-items:center}
+.skin-prev .pv-a{background:var(--acc);color:var(--on-acc);border-radius:var(--r-pill);padding:4px 14px;font-size:var(--fs-xs)}
+.skin-prev .pv-c{background:var(--card);border:1px solid var(--line);border-radius:var(--r-sm);padding:4px 12px;font-size:var(--fs-xs)}
+
+/* Paper: the original look, accent deepened slightly so white button text passes AA */
+:root[data-skin=paper]{--acc:#a8512f;--sel:rgba(168,81,47,.14)}
+:root[data-skin=paper][data-t=dark]{--acc:#d9825c;--sel:rgba(217,130,92,.2);--on-acc:#14201a}
+/* ---------- eight themes ----------
+   Paper = the original look (no override). Others replace every token. */
+:root[data-skin=midnight]{--bg:#0e1626;--bg2:#16213a;--side:#0a111e;--card:#16213a;--text:#e6ebf5;--mute:#98a3bd;--line:#26344f;--acc:#6f9cff;--acc2:#7f8fb8;--gold:#c8b27a;--sel:rgba(111,156,255,.2);--shadow:0 2px 6px rgba(0,0,0,.55),0 10px 24px rgba(0,0,0,.4);--olive:#7f9bd8;--brass:#c8b27a;--paper:#16213a;--on-acc:#0b1222}
+:root[data-skin=botanical]{--bg:#eef2e8;--bg2:#dfe7d4;--side:#dbe4cf;--card:#f8faf3;--text:#1f2b22;--mute:#5f6e5c;--line:#cbd7bd;--acc:#5f7f58;--acc2:#8aa07d;--gold:#a8955a;--sel:rgba(95,127,88,.16);--shadow:0 1px 3px rgba(31,43,34,.12),0 6px 16px rgba(31,43,34,.08);--olive:#4f6b48;--brass:#a8955a;--paper:#e6edda;--on-acc:#fff}
+:root[data-skin=pure]{--bg:#f6f6f7;--bg2:#ececee;--side:#efeff1;--card:#ffffff;--text:#1a1b1e;--mute:#6a6c73;--line:#dcdde1;--acc:#2f66d0;--acc2:#7b8190;--gold:#9a8a5c;--sel:rgba(47,102,208,.12);--shadow:0 1px 2px rgba(0,0,0,.08),0 6px 16px rgba(0,0,0,.06);--olive:#3a4a6b;--brass:#9a8a5c;--paper:#f0f0f2;--on-acc:#fff}
+:root[data-skin=sepia]{--bg:#f1e4cc;--bg2:#e4d2b0;--side:#e0cca6;--card:#f8edd8;--text:#3b2a1a;--mute:#6c5840;--line:#d3bf98;--acc:#a8552c;--acc2:#8a7a4a;--gold:#a8823c;--sel:rgba(168,85,44,.16);--shadow:0 1px 3px rgba(59,42,26,.16),0 6px 16px rgba(59,42,26,.1);--olive:#6b5a30;--brass:#a8823c;--paper:#ead9b8;--on-acc:#fff}
+:root[data-skin=rosewood]{--bg:#f7ece9;--bg2:#eed9d4;--side:#ebd3cd;--card:#fdf5f2;--text:#35212a;--mute:#82626a;--line:#e1c6c0;--acc:#b05a6c;--acc2:#a37f78;--gold:#b0905a;--sel:rgba(176,90,108,.15);--shadow:0 1px 3px rgba(53,33,42,.13),0 6px 16px rgba(53,33,42,.09);--olive:#8a4a58;--brass:#b0905a;--paper:#f2e2dc;--on-acc:#fff}
+:root[data-skin=lavender]{--bg:#f1edf7;--bg2:#e3dcef;--side:#ded5ec;--card:#faf8fd;--text:#2a2338;--mute:#6f6684;--line:#d3c9e3;--acc:#7a5fb0;--acc2:#9a8bb8;--gold:#a99266;--sel:rgba(122,95,176,.15);--shadow:0 1px 3px rgba(42,35,56,.13),0 6px 16px rgba(42,35,56,.09);--olive:#5f4a8a;--brass:#a99266;--paper:#e9e2f3;--on-acc:#fff}
+:root[data-skin=romantic]{--bg:#f8f1e6;--bg2:#eddcd0;--side:#e9d6c9;--card:#fffaf1;--text:#3a1f27;--mute:#80605f;--line:#dec7b5;--acc:#8e2f48;--acc2:#a8836f;--gold:#b08d57;--sel:rgba(142,47,72,.14);--shadow:0 1px 3px rgba(58,31,39,.14),0 6px 16px rgba(58,31,39,.09);--olive:#6e2236;--brass:#b08d57;--paper:#f3e6d6;--on-acc:#fff}
+
+/* dark-mode details for skins that are dark */
+:root[data-skin=midnight] .chip.on,:root[data-skin=midnight] .ib.on{color:var(--on-acc)}
