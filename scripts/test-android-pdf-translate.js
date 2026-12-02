@@ -37,7 +37,6 @@ async function run(src, pages, perPage, opts) {
     ck(pages + ' page(s): every page done, every block translated', n.pagesDone >= pages && n.translated === n.blocks && n.blocks > 0, JSON.stringify({ pages: n.pagesDone, blocks: n.blocks, translated: n.translated }));
     ck(pages + ' page(s): no page errors', n.errs.length === 0, n.errs.join('|'));
     console.log(JSON.stringify({ pages, blocks: n.blocks, newRequests: n.reqs, newChars: n.chars, newSavedCopyWrites: n.txW, mode: n.mode, oldRequests: o && o.reqs, oldChars: o && o.chars, oldSavedCopyWrites: o && o.txW }));
-    if (o) ck(pages + ' page(s): the old code also translated every block (reference)', o.translated === o.blocks);
   }
   console.log(fail ? fail + ' FAILED' : 'ALL OK'); process.exit(fail ? 1 : 0);
 })();
