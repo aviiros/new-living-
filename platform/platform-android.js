@@ -1042,7 +1042,8 @@
     try { var rq = indexedDB.open('li-pdftr', 1); rq.onupgradeneeded = function () { rq.result.createObjectStore('c'); }; rq.onsuccess = function () { db = rq.result; dbq.forEach(function (f) { f(); }); dbq = []; }; rq.onerror = function () { db = false; dbq.forEach(function (f) { f(); }); dbq = []; }; } catch (e) { db = false; }
     function h(s) { var x = 5381; for (var i = 0; i < s.length; i++) x = ((x << 5) + x + s.charCodeAt(i)) | 0; return (x >>> 0).toString(36) + '.' + s.length; }
     function cget(k, cb) { var go = function () { if (!db) return cb(null); try { var r = db.transaction('c').objectStore('c').get(k); r.onsuccess = function () { cb(r.result || null); }; r.onerror = function () { cb(null); }; } catch (e) { cb(null); } }; db === null ? dbq.push(go) : go(); }
-    var Q = U.mkQ(N), PF = function (k, ms, n) { Q.add(k, ms, n); }, wq = [];
+    var NOQ = { add: function () {}, send: function () {}, flush: function () {}, intercept: function () { return false; }, cancelAll: function () {}, alive: null, win: function (n) { return n; }, low: function (n) { return n - 1; } };
+    var Q = (U && U.mkQ) ? U.mkQ(N) : NOQ, PF = function (k, ms, n) { Q.add(k, ms, n); }, wq = [];
     function cflush() { if (!wq.length || !db) { if (!db) wq = []; return; } var a = wq; wq = []; var t0 = Date.now(); try { var tx = db.transaction('c', 'readwrite'), st = tx.objectStore('c'); a.forEach(function (x) { st.put(x[1], x[0]); }); tx.oncomplete = function () { PF('cacheWrite', Date.now() - t0, a.length); }; } catch (e) {} }
     function cput(k, v) { wq.push([k, v]); if (wq.length >= 16) cflush(); }
     try { addEventListener('pagehide', cflush); document.addEventListener('visibilitychange', function () { if (document.hidden) cflush(); }); } catch (e) {}
