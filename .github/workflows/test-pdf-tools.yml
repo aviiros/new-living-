@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['platform/platform-android.js', 'web-src/library.html', 'scripts/test-library-android.js', 'scripts/test-android-fixes.js', 'scripts/test-android-audio.js', 'scripts/test-windows-phase1.js', 'scripts/test-windows-phase2.js', 'scripts/test-windows-phase3.js', 'scripts/test-hymt3.js', 'scripts/test-hymt3-ui.js', 'scripts/test-windows-integration-ui.js', 'scripts/p2/**', 'scripts/p3/**', 'windows/smoke-extra.js', 'windows/smoke-pp.js', 'windows/native/li-runner.c', 'windows/ocr-worker.mjs', 'windows/pp-ocr-server.mjs', 'windows/ai-engine.mjs', 'windows/preload.js', 'platform/platform-desktop-pre.js', 'windows/main.js', 'windows/ai-registry.mjs', 'windows/translator-worker.mjs', 'web-src/reader.js', 'web-src/convert.js', 'web-src/dock.js', 'android/**', 'scripts/test-pdf-scan.js', 'web-src/pdfviewer.html', 'scripts/test-pdf-tools.js', 'scripts/test-pp-core.mjs', 'scripts/test-arfix.mjs', 'scripts/test-ocr-prep.js', 'scripts/test-tts-prep.mjs', 'scripts/test-tts-dock.js', 'web-src/pp-core.mjs', 'web-src/pp-web.js', 'web-src/ar-fix.js', 'web-src/tts-prep.js', 'windows/pp-core.mjs', 'scripts/testdata/**', '.github/workflows/test-pdf-tools.yml']
+    paths: ['platform/platform-android.js', 'web-src/library.html', 'scripts/test-library-android.js', 'scripts/test-android-fixes.js', 'scripts/test-android-audio.js', 'scripts/test-windows-phase1.js', 'scripts/test-windows-phase2.js', 'scripts/test-windows-phase3.js', 'scripts/test-hymt3.js', 'scripts/test-hymt3-ui.js', 'scripts/test-windows-integration-ui.js', 'scripts/p2/**', 'scripts/p3/**', 'windows/smoke-extra.js', 'windows/smoke-pp.js', 'windows/native/li-runner.c', 'windows/ocr-worker.mjs', 'windows/pp-ocr-server.mjs', 'windows/ai-engine.mjs', 'windows/preload.js', 'platform/platform-desktop-pre.js', 'windows/main.js', 'windows/ai-registry.mjs', 'windows/translator-worker.mjs', 'web-src/reader.js', 'web-src/convert.js', 'web-src/dock.js', 'android/**', 'scripts/test-pdf-scan.js', 'web-src/pdfviewer.html', 'scripts/test-pdf-tools.js', 'scripts/test-pp-core.mjs', 'scripts/test-arfix.mjs', 'scripts/test-ocr-prep.js', 'scripts/test-tts-prep.mjs', 'scripts/test-tts-dock.js', 'scripts/test-android-translate.js', 'scripts/test-android-pdf-translate.js', 'android/app/src/main/java/**', 'web-src/pp-core.mjs', 'web-src/pp-web.js', 'web-src/ar-fix.js', 'web-src/tts-prep.js', 'windows/pp-core.mjs', 'scripts/testdata/**', '.github/workflows/test-pdf-tools.yml']
 jobs:
   t:
     runs-on: ubuntu-latest
@@ -24,6 +24,8 @@ jobs:
       - run: node scripts/test-ocr-prep.js
       - run: node scripts/test-tts-prep.mjs
       - run: node scripts/test-tts-dock.js
+      - run: node scripts/test-android-translate.js
+      - run: node scripts/test-android-pdf-translate.js
       - run: node scripts/test-windows-phase1.js
       - run: node scripts/test-windows-phase2.js
       - run: node scripts/test-windows-phase3.js

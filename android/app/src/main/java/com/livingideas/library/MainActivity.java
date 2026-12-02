@@ -51,7 +51,45 @@ public class MainActivity extends BridgeActivity {
   }
 
   private WebView printView;
-  private static abstract class Job implements Runnable { String id; Job(String id) { this.id = id; } }
+  private static abstract class Job implements Runnable { String id; int chars; long tQ, tS; boolean dead, started, muted; Job(String id) { this.id = id; } }
+  // ---- on-device translation scheduler: a bounded number of requests are handed to ML Kit at a time (default 3, the same as the old page limit); the rest wait here, where they can be cancelled.
+  // (Before, every request went to ML Kit at once and a cancelled page or book still kept the translator busy with work nobody wanted.)
+  private final java.util.ArrayDeque<Job> tq = new java.util.ArrayDeque<>();
+  private final HashMap<String, Job> byId = new HashMap<>();
+  private int tActive = 0;
+  private volatile int maxConc = 3;
+  // measurements of this run of the app (read by the page: LiNative.trStats())
+  private final Object stLock = new Object();
+  private long stReq, stChars, stOut, stMlMs, stQueueMs, stFail, stCancel, stMaxMl, stFirstMl = -1, stInitMs, stInits, stPeakQ, stPeakPssKb, stPeakJavaKb;
+  private void tEnqueue(Job j) {
+    j.tQ = android.os.SystemClock.elapsedRealtime(); byId.put(j.id, j); tq.add(j);
+    synchronized (stLock) { if (tq.size() > stPeakQ) stPeakQ = tq.size(); }
+    tPump();
+  }
+  private void tPump() {
+    while (tActive < maxConc && !tq.isEmpty()) {
+      Job j = tq.poll(); if (j.dead) continue;
+      tActive++; j.started = true; j.tS = android.os.SystemClock.elapsedRealtime();
+      synchronized (stLock) { stQueueMs += j.tS - j.tQ; }
+      try { j.run(); } catch (Exception e) { tDone(j, false, 0); trEmit(j.id, "err", why(e)); }
+    }
+  }
+  private void tDone(Job j, boolean ok, int outLen) {
+    long now = android.os.SystemClock.elapsedRealtime(), ml = now - j.tS; byId.remove(j.id); tActive--;
+    synchronized (stLock) {
+      stReq++; stChars += j.chars; stMlMs += ml; if (ml > stMaxMl) stMaxMl = ml; if (stFirstMl < 0) stFirstMl = ml; if (ok) stOut += outLen; else stFail++;
+      if (stReq % 25 == 1) { try { long pss = android.os.Debug.getPss(); if (pss > stPeakPssKb) stPeakPssKb = pss; Runtime r = Runtime.getRuntime(); long jk = (r.totalMemory() - r.freeMemory()) / 1024; if (jk > stPeakJavaKb) stPeakJavaKb = jk; } catch (Exception ignored) {} }
+    }
+    tPump();
+  }
+  private String trStatsJson() {
+    synchronized (stLock) {
+      return "{\"reqs\":" + stReq + ",\"chars\":" + stChars + ",\"outChars\":" + stOut + ",\"mlMs\":" + stMlMs + ",\"queueMs\":" + stQueueMs + ",\"fail\":" + stFail + ",\"cancelled\":" + stCancel
+        + ",\"maxMs\":" + stMaxMl + ",\"firstMs\":" + stFirstMl + ",\"initMs\":" + stInitMs + ",\"inits\":" + stInits + ",\"peakQueue\":" + stPeakQ + ",\"active\":" + tActive + ",\"queued\":" + tq.size()
+        + ",\"conc\":" + maxConc + ",\"peakPssKb\":" + stPeakPssKb + ",\"peakJavaKb\":" + stPeakJavaKb + "}";
+    }
+  }
+  private void trStatsReset() { synchronized (stLock) { stReq = stChars = stOut = stMlMs = stQueueMs = stFail = stCancel = stMaxMl = stInitMs = stInits = stPeakQ = stPeakPssKb = stPeakJavaKb = 0; stFirstMl = -1; } }
   private final HashMap<String, ArrayList<Job>> jobWaiters = new HashMap<>();
 
   private static String why(Exception e) {
@@ -161,18 +199,21 @@ public class MainActivity extends BridgeActivity {
       if (s == null || t == null) { trEmit(id, "err", "language " + src + ">" + tgt); return; }
       Translator tr = translators.get(key);
       if (tr == null) {
+        long t0 = android.os.SystemClock.elapsedRealtime();
         tr = Translation.getClient(new TranslatorOptions.Builder().setSourceLanguage(s).setTargetLanguage(t).build());
         translators.put(key, tr);
+        synchronized (stLock) { stInits++; stInitMs += android.os.SystemClock.elapsedRealtime() - t0; }
       }
       final Translator trf = tr;
       final Job run = new Job(id) { public void run() {
-        inflight.incrementAndGet();
+        final Job self = this; inflight.incrementAndGet();
         trf.translate(text)
-          .addOnSuccessListener(new com.google.android.gms.tasks.OnSuccessListener<String>() { public void onSuccess(String r) { inflight.decrementAndGet(); android.util.Log.d("LiTr", "ok id=" + id + " in=" + text.length() + " out=" + r.length()); trEmit(id, "ok", r); } })
-          .addOnFailureListener(new com.google.android.gms.tasks.OnFailureListener() { public void onFailure(Exception e) { inflight.decrementAndGet(); dbg("translate FAILED id=" + id + " " + why(e), true); trEmit(id, "err", why(e)); } });
+          .addOnSuccessListener(new com.google.android.gms.tasks.OnSuccessListener<String>() { public void onSuccess(String r) { inflight.decrementAndGet(); tDone(self, true, r.length()); if (!self.muted) trEmit(id, "ok", r); } })
+          .addOnFailureListener(new com.google.android.gms.tasks.OnFailureListener() { public void onFailure(Exception e) { inflight.decrementAndGet(); tDone(self, false, 0); dbg("translate FAILED id=" + id + " " + why(e), true); if (!self.muted) trEmit(id, "err", why(e)); } });
       } };
+      run.chars = text.length();
       Integer st = modelState.get(key);
-      if (st != null && st == 2) { run.run(); return; }
+      if (st != null && st == 2) { tEnqueue(run); return; }
       ArrayList<Job> w = jobWaiters.get(key);
       if (w == null) { w = new ArrayList<>(); jobWaiters.put(key, w); }
       w.add(run);
@@ -183,7 +224,7 @@ public class MainActivity extends BridgeActivity {
         trf.downloadModelIfNeeded(new DownloadConditions.Builder().build())
           .addOnSuccessListener(new com.google.android.gms.tasks.OnSuccessListener<Void>() { public void onSuccess(Void v) {
             modelState.put(key, 2); dbg("pack ready " + key, true); trEmit("", "ready", "");
-            ArrayList<Job> ws = jobWaiters.remove(key); if (ws != null) for (Job r : ws) r.run();
+            ArrayList<Job> ws = jobWaiters.remove(key); if (ws != null) for (Job r : ws) if (!r.dead) tEnqueue(r);
           } })
           .addOnFailureListener(new com.google.android.gms.tasks.OnFailureListener() { public void onFailure(Exception e) {
             modelState.remove(key); translators.remove(key);
@@ -275,6 +316,16 @@ public class MainActivity extends BridgeActivity {
       @JavascriptInterface public void translate(final String id, final String text, final String src, final String tgt) {
         runOnUiThread(new Runnable() { public void run() { doTranslate(id, text, src, tgt); } });
       }
+      // Cancels requests that are still waiting (a page that was left, a book whose translation was stopped); one already inside ML Kit finishes silently.
+      @JavascriptInterface public void cancelPending(final String idsJson) {
+        runOnUiThread(new Runnable() { public void run() {
+          try { String[] ids; if (idsJson.trim().startsWith("[")) { JSONArray a = new JSONArray(idsJson); ids = new String[a.length()]; for (int i = 0; i < ids.length; i++) ids[i] = a.getString(i); } else ids = idsJson.split(","); int n = 0; for (String idk : ids) { Job j = byId.get(idk.trim()); if (j == null) continue; if (!j.started) { j.dead = true; byId.remove(j.id); n++; } else j.muted = true; }
+            if (n > 0) { synchronized (stLock) { stCancel += n; } } } catch (Exception ignored) {}
+        } });
+      }
+      @JavascriptInterface public String trStats() { return trStatsJson(); }
+      @JavascriptInterface public void trStatsReset() { runOnUiThread(new Runnable() { public void run() { MainActivity.this.trStatsReset(); } }); }
+      @JavascriptInterface public void setConc(final int n) { maxConc = Math.max(1, Math.min(4, n)); runOnUiThread(new Runnable() { public void run() { tPump(); } }); }
       // Keeps the app alive (with a live progress notification) while a translation runs in the background.
       @JavascriptInterface public void sleepTimer(final int minutes) { runOnUiThread(new Runnable() { public void run() { Speaker.I.sleepTimer(minutes); } }); }
       @JavascriptInterface public int sleepLeft() { return Speaker.I.sleepLeft(); }

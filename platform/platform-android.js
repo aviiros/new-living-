@@ -274,6 +274,20 @@
   function getText(url) { if (textCache[url]) return Promise.resolve(textCache[url]); return fetch(url).then(function (r) { return r.text(); }).then(function (t) { return (textCache[url] = t); }); }
 
 
+  // Measurements of the translation (shown in Translation language packs > Diagnostics): the translator's own numbers from the phone side + the page's timings.
+  window.__liTrProf = {};
+  window.liTrStatsReset = function () { window.__liTrProf = {}; try { window.LiNative && window.LiNative.trStatsReset && window.LiNative.trStatsReset(); } catch (e) {} };
+  window.liTrStatsText = function () {
+    var out = [], P = window.__liTrProf || {}, S = null; try { S = JSON.parse(window.LiNative.trStats()); } catch (e) {}
+    if (S) { var sec = S.mlMs / 1000; out.push('ML Kit requests: ' + S.reqs + '  chars: ' + S.chars + '  failed: ' + S.fail + '  cancelled: ' + S.cancelled);
+      out.push('translator time: ' + sec.toFixed(1) + ' s  avg/request: ' + (S.reqs ? Math.round(S.mlMs / S.reqs) : 0) + ' ms  max: ' + S.maxMs + ' ms  first: ' + S.firstMs + ' ms');
+      out.push('speed: ' + (sec > 0 ? Math.round(S.chars / sec) : 0) + ' chars/s  (' + (sec > 0 ? Math.round(S.chars / 5.5 / sec * 60) : 0) + ' words/min)  waiting in queue: ' + Math.round(S.queueMs / 1000) + ' s');
+      out.push('translator creations: ' + S.inits + ' (' + S.initMs + ' ms)  concurrent: ' + S.conc + '  peak queue: ' + S.peakQueue + '  peak memory (PSS): ' + Math.round(S.peakPssKb / 1024) + ' MB  java heap: ' + Math.round(S.peakJavaKb / 1024) + ' MB'); }
+    Object.keys(P).forEach(function (k) { var r = P[k]; if (r && r.n != null) out.push(k + ': ' + r.n + ' x, total ' + Math.round(r.ms) + ' ms, avg ' + (r.n ? Math.round(r.ms / r.n) : 0) + ' ms'); });
+    if (P.probe) out.push('mode probe: batch ' + (P.probe.batchMsPerChar == null ? 'n/a' : P.probe.batchMsPerChar.toFixed(2)) + ' ms/char, single ' + (P.probe.singleMsPerChar == null ? 'n/a' : P.probe.singleMsPerChar.toFixed(2)) + ' ms/char, fallbacks ' + Math.round((P.probe.fallbackRate || 0) * 100) + '%');
+    try { out.push('request mode: ' + (parent.__liTrMode || localStorage.getItem('li-tr-bm') || 'measuring')); } catch (e) {}
+    return out.join('\n');
+  };
   window.liTrLog = []; window.liTrDbg = function (m) { var l = window.liTrLog; l.push(new Date().toTimeString().slice(0, 8) + ' ' + m); if (l.length > 80) l.shift(); try { console.log('[li-tr] ' + m); } catch (e) {} };
   window.__liTr = function (id, kind, text) { window.liTrDbg('native -> page ' + (id || '-') + ' ' + kind + (text && kind !== 'ok' ? ': ' + String(text).slice(0, 100) : kind === 'ok' ? ' (' + String(text).length + ' chars)' : '')); ['frame', 'pframe', 'bgframe'].forEach(function (n) { var f = document.getElementById(n); try { f.contentWindow.postMessage({ liTr: 1, id: id, kind: kind, text: text }, '*'); } catch (e) {} }); };
   window.__liTts = function (id, type, a, b) { if (typeof type === 'string' && type.indexOf('diag') === 0) { var er = type.indexOf('diagerr:') === 0, m = type.slice(er ? 8 : 5); window.liTrDbg('TTS ' + (er ? 'ERROR ' : '') + m); if (er && window.liToast && Date.now() - (window.__liDiagT || 0) > 6000) { window.__liDiagT = Date.now(); window.liToast(M('الصوت: ', 'Voice: ') + m.slice(0, 140)); } return; } ['frame', 'pframe'].forEach(function (n) { var f = document.getElementById(n); try { f.contentWindow.postMessage({ liTts: 1, id: id, type: type, a: a, b: b }, '*'); } catch (e) {} }); };
@@ -417,7 +431,58 @@
       if (o && /^\p{Lu}/u.test(o) && tgt !== 'ar') s = s.charAt(0).toUpperCase() + s.slice(1);
       return s;
     }
-    window.__TRU = { sentences: sentences, chunks: chunks, clean: clean };
+    // ---- requests to the phone's translator: small pieces are sent together (fewer, bigger requests), but only when the measurement on THIS phone says it is faster
+    // (the first requests are sent both ways and the milliseconds per character that the translator itself reports are compared), only when the translator keeps the
+    // line breaks (the answer is checked: same number of parts, otherwise each piece is asked again on its own), and never across languages.
+    function mkQ(N) {
+      var BCH = 900, BMAX = 12, PROBE_B = 6, PROBE_S = 10, SEP = '\n\n', P = null;
+      try { P = parent.__liTrProf || null; } catch (e) {}
+      var add = function (k, ms, n) { if (!P) return; var r = P[k] || (P[k] = { ms: 0, n: 0 }); r.ms += ms; r.n += (n == null ? 1 : n); };
+      var mem = null; try { mem = parent.__liTrMode || null; } catch (e) {}
+      var saved = null; try { saved = localStorage.getItem('li-tr-bm'); } catch (e) {}
+      var Q = { items: [], out: {}, seq: 0, mode: (mem || saved) === 's' ? 's' : (mem || saved) === 'b' ? 'b' : 'probeB', ph: { n: 0, s0: null }, res: {}, batchN: 0, fb: 0, add: add };
+      function stats() { try { return JSON.parse(N.trStats()); } catch (e) { return null; } }
+      function setMode(m, why) { Q.mode = m; try { parent.__liTrMode = m === 's' || m === 'b' ? m : parent.__liTrMode; } catch (e) {} if (m === 's' || m === 'b') { try { localStorage.setItem('li-tr-bm', m); } catch (e) {} } try { parent.liTrDbg('request mode -> ' + m + (why ? ' (' + why + ')' : '')); } catch (e) {} }
+      var batching = function () { return Q.mode === 'b' || Q.mode === 'probeB'; };
+      // how many pieces a page may keep in flight (a batch is several pieces)
+      Q.win = function (n) { return batching() ? n * 4 : n; };
+      Q.low = function (n) { return batching() ? Math.floor(n * 4 / 2) : n - 1; };   // refill when the number in flight is at or below this (a batch needs several pieces at once)
+      function phaseDone(kind) {
+        if (Q.mode !== 'probeB' && Q.mode !== 'probeS') return;
+        if (Q.mode === 'probeB' && kind !== 'b') return; if (Q.mode === 'probeS' && kind !== 's') return;
+        Q.ph.n++; var lim = Q.mode === 'probeB' ? PROBE_B : PROBE_S; if (Q.ph.n < lim) return;
+        var s1 = stats(), s0 = Q.ph.s0, mpc = (s1 && s0 && s1.chars > s0.chars) ? (s1.mlMs - s0.mlMs) / (s1.chars - s0.chars) : null;
+        if (Q.mode === 'probeB') { Q.res.b = mpc; Q.mode = 'probeS'; Q.ph = { n: 0, s0: s1 }; try { parent.liTrDbg('probe batch: ' + (mpc == null ? 'n/a' : mpc.toFixed(2) + ' ms/char') + ' fallbacks ' + Q.fb + '/' + Q.batchN); } catch (e) {} return; }
+        Q.res.s = mpc; var bad = Q.batchN ? Q.fb / Q.batchN : 0, useB = bad <= 0.2 && (Q.res.b != null && Q.res.s != null ? Q.res.b <= Q.res.s * 0.92 : false);
+        try { parent.__liTrProf && (parent.__liTrProf.probe = { batchMsPerChar: Q.res.b, singleMsPerChar: Q.res.s, fallbackRate: bad }); } catch (e) {}
+        setMode(useB ? 'b' : 's', 'batch ' + (Q.res.b == null ? 'n/a' : Q.res.b.toFixed(2)) + ' vs single ' + (Q.res.s == null ? 'n/a' : Q.res.s.toFixed(2)) + ' ms/char, fallback ' + Math.round(bad * 100) + '%');
+      }
+      function direct(it, fb) { var o = { t0: Date.now(), chars: it.core.length, kind: 's', fb: !!fb }; Q.out[it.id] = o; N.translate(it.id, it.core, it.src, it.tgt); }
+      Q.send = function (id, core, src, tgt) { Q.items.push({ id: id, core: core, src: src, tgt: tgt }); };
+      Q.flush = function () {
+        var its = Q.items; Q.items = []; if (!its.length) return;
+        if (Q.mode === 'probeB' && !Q.ph.s0) Q.ph.s0 = stats();
+        if (Q.mode === 'probeS' && !Q.ph.s0) Q.ph.s0 = stats();
+        if (!batching()) { its.forEach(function (it) { direct(it); }); return; }
+        var cur = [], len = 0, go = function () { if (!cur.length) return; if (cur.length === 1) direct(cur[0]); else { var bid = 'B' + (BG0() + (++Q.seq)); Q.out[bid] = { t0: Date.now(), chars: len, kind: 'b', items: cur, batch: true }; N.translate(bid, cur.map(function (x) { return x.core; }).join(SEP), cur[0].src, cur[0].tgt); Q.batchN++; } cur = []; len = 0; };
+        its.forEach(function (it) { if (cur.length && (len + it.core.length + SEP.length > BCH || cur.length >= BMAX || cur[0].src !== it.src || cur[0].tgt !== it.tgt)) go(); cur.push(it); len += it.core.length + SEP.length; });
+        go();
+      };
+      function BG0() { return (window.name === 'li-bg' ? 'g' : 'r'); }
+      // Called for every answer from the phone. Returns true when it was a batch (it delivers the parts itself through deliver(id, kind, text)).
+      Q.intercept = function (d, deliver) {
+        var o = Q.out[d.id]; if (!o) return false; delete Q.out[d.id]; add('roundTrip', Date.now() - o.t0, 1);
+        if (!o.batch) { phaseDone('s'); return false; }
+        var parts = d.kind === 'ok' && d.text ? String(d.text).split(/\n\s*\n|\n/).map(function (x) { return x.trim(); }).filter(function (x) { return x; }) : null;
+        if (parts && parts.length === o.items.length) { phaseDone('b'); o.items.forEach(function (it, i) { deliver({ liTr: 1, id: it.id, kind: 'ok', text: parts[i] }); }); return true; }
+        Q.fb++; phaseDone('b');   // the translator did not keep the pieces apart (or failed): each piece is asked again on its own
+        if (Q.batchN >= 4 && Q.fb / Q.batchN > 0.3 && batching()) setMode('s', 'too many answers could not be split: ' + Q.fb + '/' + Q.batchN);
+        o.items.forEach(function (it) { if (!Q.alive || Q.alive(it.id)) direct(it, true); }); return true;
+      };
+      Q.cancelAll = function () { var ids = Object.keys(Q.out); Q.items = []; Q.out = {}; if (ids.length) { try { N.cancelPending && N.cancelPending(JSON.stringify(ids)); } catch (e) {} } };
+      return Q;
+    }
+    window.__TRU = { sentences: sentences, chunks: chunks, clean: clean, mkQ: mkQ };
   }
 
   function TRX() {
@@ -441,6 +506,7 @@
       return best;
     }
     function getSrc() { if (!SRC && bodyText().length > 200) SRC = detect(); return SRC || detect(); }
+    var Q = U.mkQ(N), PF = function (k, ms, n) { Q.add(k, ms, n); };
     var SRC = null, state = { tgt: null, run: 0, total: 0, done: 0, failed: false, errs: 0, bad: 0 }, pend = {}, seq = 0, inflight = 0, queue = [], units = [];
     var key = 'li-tr-target:' + BID, saved = null; try { saved = localStorage.getItem(key); } catch (e) {}
     // ---- cache (per book, on this device); "2|" marks the paragraph-level format
@@ -448,7 +514,10 @@
     try { var rq = indexedDB.open('li-tr', 1); rq.onupgradeneeded = function () { rq.result.createObjectStore('c'); }; rq.onsuccess = function () { db = rq.result; dbq.forEach(function (f) { f(); }); dbq = []; }; rq.onerror = function () { db = false; dbq.forEach(function (f) { f(); }); dbq = []; }; } catch (e) { db = false; }
     function h(s) { var x = 5381; for (var i = 0; i < s.length; i++) x = ((x << 5) + x + s.charCodeAt(i)) | 0; return (x >>> 0).toString(36) + '.' + s.length; }
     function cget(k, cb) { var go = function () { if (!db) return cb(null); try { var r = db.transaction('c').objectStore('c').get(k); r.onsuccess = function () { cb(r.result || null); }; r.onerror = function () { cb(null); }; } catch (e) { cb(null); } }; db === null ? dbq.push(go) : go(); }
-    function cput(k, v) { if (!db) return; try { db.transaction('c', 'readwrite').objectStore('c').put(v, k); } catch (e) {} }
+    var wq = [];   // finished pieces are written to the saved copy in groups (one transaction), not one by one
+    function cflush() { if (!wq.length || !db) { if (!db) wq = []; return; } var a = wq; wq = []; var t0 = Date.now(); try { var tx = db.transaction('c', 'readwrite'), st = tx.objectStore('c'); a.forEach(function (x) { st.put(x[1], x[0]); }); tx.oncomplete = function () { PF('cacheWrite', Date.now() - t0, a.length); }; } catch (e) {} }
+    function cput(k, v) { wq.push([k, v]); if (wq.length >= 16) cflush(); }
+    try { addEventListener('pagehide', cflush); document.addEventListener('visibilitychange', function () { if (document.hidden) cflush(); }); } catch (e) {}
     function cmany(keys, cb) {
       var go = function () {
         if (!db || !keys.length) return cb({});
@@ -456,7 +525,7 @@
           keys.forEach(function (k) { var r = st.get(k); r.onsuccess = function () { if (r.result) out[k] = r.result; one(); }; r.onerror = one; });
         } catch (e) { cb({}); }
       };
-      if (db) go(); else dbq.push(go);
+      if (db !== null) go(); else dbq.push(go);   // db === false: no saved copy available, go() then answers at once (it used to wait forever)
     }
     // ---- UI
     var ui = document.createElement('div'); ui.id = 'li-tr-ui'; ui.setAttribute('translate', 'no');
@@ -519,29 +588,31 @@
     }
     window.addEventListener('scroll', function () { if (!lazy || !state.tgt) return; clearTimeout(rt); rt = setTimeout(function () { if (budget < 10) { reprio(); budget = 24; pump(state.run); } }, 350); }, { passive: true });
     function pump(run) {
-      while (inflight < 3 && queue.length && run === state.run && budget > 0) {
+      var sent = false;
+      while (inflight < Q.win(3) && queue.length && run === state.run && budget > 0) {
         budget--;
-        (function (job) {
-          var core = job.u.chunks[job.i], k = '2|' + state.tgt + '|' + SRC + '|' + h(core);
-          if (!/\p{L}/u.test(core)) { finishChunk(job, core, true); return; }
-          inflight++;
-          cget(k, function (c) {
-            if (run !== state.run) { inflight--; return; }
-            if (c && c.t === core) { inflight--; finishChunk(job, c.v, true); pump(run); return; }
-            var id = (BG ? 'g' : 'r') + (++seq); pend[id] = { job: job, core: core, k: k, run: run };
-            try { parent.liTrDbg('html page asks: ' + id + ' ' + core.length + ' chars ' + SRC + '>' + state.tgt); } catch (e) {} N.translate(id, core, SRC, state.tgt);
-          });
-        })(queue.shift());
+        var job = queue.shift(), core = job.u.chunks[job.i];
+        if (!/\p{L}/u.test(core)) { finishChunk(job, core, true); continue; }
+        inflight++;
+        var id = (BG ? 'g' : 'r') + (++seq); pend[id] = { job: job, core: core, k: job.k || ('2|' + state.tgt + '|' + SRC + '|' + h(core)), run: run };
+        Q.send(id, core, SRC, state.tgt); sent = true;      // the saved copy was already read for the whole section in start()
       }
+      if (sent) Q.flush();
+      if (!queue.length && !inflight) cflush();
+    }
+    Q.alive = function (id) { return !!pend[id]; };
+    function onRes(d) {
+      var p = pend[d.id]; if (!p) return; delete pend[d.id]; inflight--;
+      if (p.run !== state.run) return;
+      if (d.kind === 'ok' && d.text) { state.errs = 0; var v = U.clean(d.text, p.core, state.tgt); cput(p.k, { t: p.core, v: v }); var t1 = Date.now(); finishChunk(p.job, v, true); PF('apply', Date.now() - t1, 1); }
+      else { if (d.text && ++state.errs >= 6) { failAll(d.text); return; } finishChunk(p.job, p.core, false); }
+      if (inflight <= Q.low(3) || !queue.length) pump(p.run);
     }
     window.addEventListener('message', function (e) {
       var d = e.data; if (!d || !d.liTr) return;
       if (!d.id) { if (d.kind === 'prep') say(L('prep'), 0); else if (d.kind === 'ready') say(L('work') + '…', 1500); else if (d.kind === 'nomodel' || d.kind === 'err-all') failAll(d.text); return; }
-      var p = pend[d.id]; if (!p) return; delete pend[d.id]; inflight--;
-      if (p.run !== state.run) return;
-      if (d.kind === 'ok' && d.text) { state.errs = 0; var v = U.clean(d.text, p.core, state.tgt); cput(p.k, { t: p.core, v: v }); finishChunk(p.job, v, true); }
-      else { if (d.text && ++state.errs >= 6) { failAll(d.text); return; } finishChunk(p.job, p.core, false); }
-      pump(p.run);
+      if (Q.intercept(d, onRes)) return;
+      onRes(d);
     });
     function failAll(why) { revert(true); state.failed = true; say(L('fail') + (why ? ' [' + String(why).slice(0, 160) + ']' : ''), 12000); }
     function reveal() { try { document.documentElement.style.visibility = ''; } catch (e) {} }
@@ -561,7 +632,9 @@
       // Finished work is read back from the saved copy in one go, so reopening a translated book shows it at once instead of translating again.
       var run0 = state.run, keys = [];
       jobs.forEach(function (j) { var core = j.u.chunks[j.i]; j.core = core; j.k = /\p{L}/u.test(core) ? '2|' + tgt + '|' + SRC + '|' + h(core) : null; if (j.k) keys.push(j.k); });
+      var tc0 = Date.now();
       cmany(keys, function (hit) {
+        PF('cacheRead', Date.now() - tc0, keys.length);
         if (run0 !== state.run) return;
         var rest = [];
         jobs.forEach(function (j) { var c = j.k && hit[j.k]; if (c && c.t === j.core) finishChunk(j, c.v, true); else rest.push(j); });
@@ -572,7 +645,7 @@
       });
     }
     function revert(quiet) {
-      try { N.cancelPending && N.cancelPending(Object.keys(pend)); } catch (e) {}
+      try { Q.cancelAll(); } catch (e) {}
       state.run++; queue = []; pend = {}; inflight = 0; units = [];
       [].forEach.call(document.querySelectorAll('[data-li-dir]'), function (b) { var v = b.getAttribute('data-li-dir'); if (v === '\u0000') b.removeAttribute('dir'); else b.setAttribute('dir', v); b.removeAttribute('data-li-dir'); if (b.hasAttribute('data-li-ta')) { var t = b.getAttribute('data-li-ta'); b.style.textAlign = t === '\u0000' ? '' : t; b.removeAttribute('data-li-ta'); } });
       var w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, null), n; while ((n = w.nextNode())) { if (n.__o !== undefined) { n.nodeValue = n.__o; delete n.__o; } }
@@ -969,7 +1042,19 @@
     try { var rq = indexedDB.open('li-pdftr', 1); rq.onupgradeneeded = function () { rq.result.createObjectStore('c'); }; rq.onsuccess = function () { db = rq.result; dbq.forEach(function (f) { f(); }); dbq = []; }; rq.onerror = function () { db = false; dbq.forEach(function (f) { f(); }); dbq = []; }; } catch (e) { db = false; }
     function h(s) { var x = 5381; for (var i = 0; i < s.length; i++) x = ((x << 5) + x + s.charCodeAt(i)) | 0; return (x >>> 0).toString(36) + '.' + s.length; }
     function cget(k, cb) { var go = function () { if (!db) return cb(null); try { var r = db.transaction('c').objectStore('c').get(k); r.onsuccess = function () { cb(r.result || null); }; r.onerror = function () { cb(null); }; } catch (e) { cb(null); } }; db === null ? dbq.push(go) : go(); }
-    function cput(k, v) { if (!db) return; try { db.transaction('c', 'readwrite').objectStore('c').put(v, k); } catch (e) {} }
+    var Q = U.mkQ(N), PF = function (k, ms, n) { Q.add(k, ms, n); }, wq = [];
+    function cflush() { if (!wq.length || !db) { if (!db) wq = []; return; } var a = wq; wq = []; var t0 = Date.now(); try { var tx = db.transaction('c', 'readwrite'), st = tx.objectStore('c'); a.forEach(function (x) { st.put(x[1], x[0]); }); tx.oncomplete = function () { PF('cacheWrite', Date.now() - t0, a.length); }; } catch (e) {} }
+    function cput(k, v) { wq.push([k, v]); if (wq.length >= 16) cflush(); }
+    try { addEventListener('pagehide', cflush); document.addEventListener('visibilitychange', function () { if (document.hidden) cflush(); }); } catch (e) {}
+    function cmany(keys, cb) {
+      var go = function () {
+        if (!db || !keys.length) return cb({});
+        try { var st = db.transaction('c').objectStore('c'), out = {}, n = keys.length, one = function () { if (--n === 0) cb(out); };
+          keys.forEach(function (k) { var r = st.get(k); r.onsuccess = function () { if (r.result) out[k] = r.result; one(); }; r.onerror = one; });
+        } catch (e) { cb({}); }
+      };
+      if (db !== null) go(); else dbq.push(go);   // db === false: no saved copy available, go() then answers at once (it used to wait forever)
+    }
     var STOP = { id: [' yang ', ' dan ', ' di ', ' untuk ', ' dengan ', ' ini ', ' itu '], fr: [' le ', ' la ', ' les ', ' des ', ' et ', ' est ', ' une '], es: [' el ', ' los ', ' las ', ' que ', ' una ', ' por ', ' con '], it: [' il ', ' che ', ' della ', ' una ', ' per ', ' non ', ' sono '], en: [' the ', ' and ', ' of ', ' to ', ' is ', ' in ', ' that '] };
     function detect(s) { var ar = (s.match(/[؀-ۿ]/g) || []).length, lt = (s.match(/[A-Za-z]/g) || []).length; if (ar > lt) return 'ar'; var low = ' ' + s.toLowerCase().replace(/[^a-zàâçéèêëîïôûùüÿñáíóúäöß\s]/g, ' ').replace(/\s+/g, ' ') + ' ', best = 'en', bs = -1; Object.keys(STOP).forEach(function (k) { var c = 0; STOP[k].forEach(function (w) { c += low.split(w).length - 1; }); if (c > bs && c > 0) { bs = c; best = k; } }); return best; }
     // ---- UI
@@ -1047,28 +1132,41 @@
     // ---- translate one page
     function ensure(n) {
       if (!tgt) return; var s = store[n]; if (s) { if (s.done) paint(n); return; }
-      s = store[n] = { done: false, blocks: [], w: 1, h: 1 }; var myRun = run; busy++; label();
+      s = store[n] = { done: false, blocks: [], w: 1, h: 1 }; var myRun = run, tx0 = Date.now(); busy++; label();
       getDoc().then(function (dd) { return dd.getPage(n); }).then(function (pg) { var vp = pg.getViewport({ scale: 1 }); s.w = vp.width; s.h = vp.height; return pg.getTextContent().then(function (tc) { return blocksOf(tc.items, vp); }); }).then(function (bl) {
-        if (myRun !== run) { busy--; label(); return; } s.blocks = bl;
+        if (myRun !== run) { busy--; label(); return; } s.blocks = bl; PF('extract', Date.now() - tx0, 1);
         if (!bl.length) { noText++; s.done = true; busy--; label(); if (noText >= 2 && !asked.scan) { asked.scan = 1; say(L('scan'), 6000); } return; }
         if (!SRC) { SRC = detect(bl.map(function (b) { return b.text; }).join(' ').slice(0, 4000)); if (SRC === tgt) { busy--; label(); revert(true); return; } }
-        var left = bl.length; function one() { left--; if (left <= 0) { s.done = true; busy--; label(); if (myRun === run) { paint(n); if (s.failed) say(L('tfail') + ' ' + n + ' [' + s.failed + ']', 10000); else say(L('mt') + ' · ' + NAMES[tgt], 2200); } } }
+        var left = bl.length; function one() { left--; if (left <= 0) { s.done = true; cflush(); busy--; label(); if (myRun === run) { paint(n); if (s.failed) say(L('tfail') + ' ' + n + ' [' + s.failed + ']', 10000); else say(L('mt') + ' · ' + NAMES[tgt], 2200); } } }
+        var work = [];
         bl.forEach(function (b) {
           b.chunks = U.chunks(b.text, 380); b.res = []; b.left = b.chunks.length;
           var fin = function (ci, v, bad) { b.res[ci] = v; if (bad) b.bad = bad; if (--b.left === 0) { b.tr = b.bad ? '' : b.res.join(' '); if (b.bad) { s.failed = s.failed || b.bad; lastWhy = b.bad; } one(); } };
           b.chunks.forEach(function (core, ci) {
             if (!/\p{L}/u.test(core)) { fin(ci, core); return; }
-            var k = '2|' + tgt + '|' + SRC + '|' + h(core);
-            cget(k, function (c) { if (myRun !== run) return; if (c && c.t === core) { fin(ci, c.v); return; } var id = 'p' + (++seq); pend[id] = { b: b, ci: ci, core: core, k: k, run: myRun, fin: fin }; try { parent.liTrDbg('pdf page asks: ' + id + ' ' + core.length + ' chars ' + SRC + '>' + tgt); } catch (e) {} N.translate(id, core, SRC, tgt); });
+            work.push({ b: b, ci: ci, core: core, k: '2|' + tgt + '|' + SRC + '|' + h(core), fin: fin });
           });
         });
+        // the saved copy is read for the whole page at once, the pieces that are not in it go out together
+        var tc0 = Date.now();
+        cmany(work.map(function (w) { return w.k; }), function (hit) {
+          PF('cacheRead', Date.now() - tc0, work.length); if (myRun !== run) return;
+          var any = false;
+          work.forEach(function (w) { var c = hit[w.k]; if (c && c.t === w.core) { w.fin(w.ci, c.v); return; } var id = 'p' + (++seq); pend[id] = { b: w.b, ci: w.ci, core: w.core, k: w.k, run: myRun, fin: w.fin }; Q.send(id, w.core, SRC, tgt); any = true; });
+          if (any) Q.flush();
+        });
       }).catch(function () { busy--; label(); delete store[n]; });
+    }
+    Q.alive = function (id) { return !!pend[id]; };
+    function onRes(d) {
+      var p = pend[d.id]; if (!p) return; delete pend[d.id]; if (p.run !== run) return;
+      if (d.kind === 'ok' && d.text) { var v = U.clean(d.text, p.core, tgt); cput(p.k, { t: p.core, v: v }); p.fin(p.ci, v); } else { var why = String(d.text || d.kind || 'error').slice(0, 90); try { console.error('[li-tr] page translate failed: ' + why); } catch (x) {} p.fin(p.ci, p.core, why); }
     }
     window.addEventListener('message', function (e) {
       var d = e.data; if (!d || !d.liTr) return;
       if (!d.id) { if (d.kind === 'prep') say(L('prep'), 0); else if (d.kind === 'ready') say(L('work') + '…', 1500); else if (d.kind === 'nomodel' || d.kind === 'err-all') { revert(true); say(L('fail') + (d.text ? ' [' + String(d.text).slice(0, 160) + ']' : ''), 12000); } return; }
-      var p = pend[d.id]; if (!p) return; delete pend[d.id]; if (p.run !== run) return;
-      if (d.kind === 'ok' && d.text) { var v = U.clean(d.text, p.core, tgt); cput(p.k, { t: p.core, v: v }); p.fin(p.ci, v); } else { var why = String(d.text || d.kind || 'error').slice(0, 90); try { console.error('[li-tr] page translate failed: ' + why); } catch (x) {} p.fin(p.ci, p.core, why); }
+      if (Q.intercept(d, onRes)) return;
+      onRes(d);
     });
     function visible() { var sc = document.getElementById('sc'); if (!sc) return []; var t = sc.scrollTop, b = t + sc.clientHeight, out = []; [].forEach.call(document.querySelectorAll('.pg'), function (el, i) { var top = el.offsetTop - sc.offsetTop, bot = top + el.offsetHeight; if (bot > t - 400 && top < b + 400) out.push(i + 1); }); return out; }
     function refresh() { if (!tgt) return; var v = visible(); v.forEach(ensure); if (v.length) ensure(v[v.length - 1] + 1); }
@@ -1076,7 +1174,7 @@
     var sc0 = document.getElementById('sc'); if (sc0) sc0.addEventListener('scroll', later, { passive: true });
     new MutationObserver(function (ms) { if (!tgt) return; for (var i = 0; i < ms.length; i++) { var m = ms[i]; if ([].some.call(m.addedNodes, function (x) { return x.nodeType === 1 && x.tagName === 'CANVAS'; })) { later(); break; } } }).observe(document.getElementById('pages') || document.body, { childList: true, subtree: true });
     function start(t) { revert(true); tgt = t; run++; SRC = null; store = {}; noText = 0; asked = {}; btn.classList.add('on'); say(L('work') + '…', 0); try { localStorage.setItem('li-pdf-tr:' + (window.__LI && window.__LI.id), t); } catch (e) {} refresh(); }
-    function revert(quiet) { try { N.cancelPending && N.cancelPending(Object.keys(pend)); } catch (e) {} bulkStop(true); run++; pend = {}; tgt = null; store = {}; busy = 0; label(); [].forEach.call(document.querySelectorAll('.tro'), function (x) { x.remove(); }); btn.classList.remove('on'); tip.style.display = 'none'; try { localStorage.removeItem('li-pdf-tr:' + (window.__LI && window.__LI.id)); } catch (e) {} if (!quiet) say(L('orig'), 1500); }
+    function revert(quiet) { try { Q.cancelAll(); } catch (e) {} bulkStop(true); run++; pend = {}; tgt = null; store = {}; busy = 0; label(); [].forEach.call(document.querySelectorAll('.tro'), function (x) { x.remove(); }); btn.classList.remove('on'); tip.style.display = 'none'; try { localStorage.removeItem('li-pdf-tr:' + (window.__LI && window.__LI.id)); } catch (e) {} if (!quiet) say(L('orig'), 1500); }
     // ---- whole-book translation: runs in the background page by page (3 at a time), keeps the app alive, resumes when the book is opened again
     var B = null, bseq = 0, lastWhy = '';
     function bkey() { return 'li-pdf-bulk:' + (window.__LI && window.__LI.id); }
