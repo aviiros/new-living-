@@ -1491,6 +1491,7 @@
     frameSrc: A(frameSrc), openUrl: function (u) { if (!/^(https?:|mailto:)/i.test(u)) return; if (PL.Browser && PL.Browser.open && /^https?:/i.test(u)) PL.Browser.open({ url: u }); else window.open(u, '_blank'); },
     pathOf: function () { return ''; }, onOpen: function () {}, onState: function (f) { cbState.push(f); }, onToast: function (f) { cbToast.push(f); },
     state: A(function () { return lib; }),
+    bookHtml: function (id) { return fGet(id + '/index.html').then(function (bl) { return bl && bl.text ? bl.text() : ''; }).catch(function () { return ''; }); },
     notify: function (t, b) { try { notify(t, b); } catch (e) {} return Promise.resolve(); },
     askNotif: function () { try { if (NATIVE() && PL.LocalNotifications) return PL.LocalNotifications.requestPermissions().catch(function () {}); } catch (e) {} return Promise.resolve(); },
     convertPdf: A(function (id, tr) {
