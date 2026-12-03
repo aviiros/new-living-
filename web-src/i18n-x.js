@@ -1,6 +1,14 @@
 // Translations for the interface, keyed by the English text. Missing keys fall back to English.
 window.__I18X={
 "fr": {
+"This year": "Cette année",
+"Notes": "Notes",
+"Highlights": "Surlignages",
+"Translation": "Traduction",
+"Audio": "Écoute",
+"Recently Read": "Lu récemment",
+"Recently Added": "Ajouté récemment",
+"Open any book and choose Translate from the reader tools.": "Ouvrez un livre et choisissez « Traduire » dans les outils du lecteur.",
 "MOTION": "MOUVEMENT",
 "Gentle": "Doux",
 "Fluid": "Fluide",
@@ -403,6 +411,14 @@ window.__I18X={
 "Minimize": "Réduire","Open": "Ouvrir"
 },
 "it": {
+"This year": "Quest’anno",
+"Notes": "Note",
+"Highlights": "Evidenziazioni",
+"Translation": "Traduzione",
+"Audio": "Ascolto",
+"Recently Read": "Letti di recente",
+"Recently Added": "Aggiunti di recente",
+"Open any book and choose Translate from the reader tools.": "Apri un libro e scegli «Traduci» negli strumenti del lettore.",
 "MOTION": "MOVIMENTO",
 "Gentle": "Delicato",
 "Fluid": "Fluido",
@@ -805,6 +821,14 @@ window.__I18X={
 "Minimize": "Riduci","Open": "Apri"
 },
 "es": {
+"This year": "Este año",
+"Notes": "Notas",
+"Highlights": "Subrayados",
+"Translation": "Traducción",
+"Audio": "Escucha",
+"Recently Read": "Leídos recientemente",
+"Recently Added": "Añadidos recientemente",
+"Open any book and choose Translate from the reader tools.": "Abre un libro y elige «Traducir» en las herramientas del lector.",
 "MOTION": "MOVIMIENTO",
 "Gentle": "Suave",
 "Fluid": "Fluido",
@@ -1207,6 +1231,14 @@ window.__I18X={
 "Minimize": "Minimizar","Open": "Abrir"
 },
 "id": {
+"This year": "Tahun ini",
+"Notes": "Catatan",
+"Highlights": "Sorotan",
+"Translation": "Terjemahan",
+"Audio": "Mendengar",
+"Recently Read": "Baru dibaca",
+"Recently Added": "Baru ditambahkan",
+"Open any book and choose Translate from the reader tools.": "Buka buku mana pun dan pilih «Terjemahkan» di alat pembaca.",
 "MOTION": "GERAKAN",
 "Gentle": "Lembut",
 "Fluid": "Mengalir",
