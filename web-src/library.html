@@ -215,6 +215,7 @@ header.top #langBtn{display:none!important}
 <script src="i18n.js"></script>
 <script src="i18n-x.js"></script>
 <script src="ftsearch.js"></script>
+<script src="quotestudio.js"></script>
 <script>
 (function(){'use strict';
 var LANG='ar',S={books:[],collections:[],settings:{},goals:{days:{}}},view='home',query='',cur=null,lastAct=0,secAcc=0,fixBar=false,pending=null,curNotesFilter={t:'all',b:''};
@@ -348,6 +349,56 @@ function bmFiltered(L){var f=bmF,q=normQ(f.q.trim()),now=Date.now(),lim={today:8
     if(q&&normQ(m.text+' '+m.x.where+' '+dt(m.b)+' '+da(m.b)+' '+m.tags.join(' ')).indexOf(q)<0)return false;return true});
   R.sort(function(a,b){if(f.s==='old')return a.ts-b.ts;if(f.s==='book'){var c=dt(a.b).localeCompare(dt(b.b));return c||b.ts-a.ts}return b.ts-a.ts});return R}
 function fmtDate(ts){if(!ts)return '';try{return new Date(ts).toLocaleDateString(LOC[LANG],{year:'numeric',month:'short',day:'numeric'})}catch(e){return ''}}
+// ---------- Quote Studio (engine: quotestudio.js; designs saved in settings.liQuotes; shareQuote above is kept) ----------
+var QS={o:null,seq:0},$$=function(s){return [].slice.call(document.querySelectorAll(s))};
+function qsAppPal(){var cs=getComputedStyle(document.documentElement),C=function(v,d){return (cs.getPropertyValue(v)||'').trim()||d};return {bg:C('--bg','#f0e8d3'),bg2:C('--card','#f0e8d3'),ink:C('--text','#14262e'),mute:C('--mute','#6b6a58'),acc:C('--acc','#c3714c'),card:C('--card','#fff')}}
+function qsCover(b){return new Promise(function(res){if(!b||!b.cover)return res(null);var im=new Image();im.onload=function(){res(im)};im.onerror=function(){res(null)};try{im.src=window.api.coverUrl(b)}catch(e){res(null)}})}
+function qsRender(o){var l=window.LiQuote;if(!l)return Promise.reject(new Error('studio'));var op=Object.assign({},o,{en:LANG!=='ar',app:qsAppPal()});return qsCover(o.b).then(function(im){op.coverImg=im;return l.render(op)})}
+function qsSaved(){return (S.settings&&S.settings.liQuotes)||[]}
+function qsGo(q){return q.bookId&&q.go?{id:q.bookId,go:q.go}:null}
+function quoteStudio(q){q=q||{};if(!window.LiQuote||!q.text){toast(T('لا يوجد نص للتصميم','Nothing to design'));return}
+  var nm=function(x){return LANG==='ar'?x[0]:x[1]},TP=window.LiQuote.TEMPLATES,FN=window.LiQuote.FONTS,SW=window.LiQuote.SWATCHES;
+  var b=q.b||(q.bookId?S.books.filter(function(z){return z.id===q.bookId})[0]:null)||null;
+  var o=QS.o={text:String(q.text).trim(),template:q.template||'editorial',format:q.format||'portrait',font:q.font||'',align:q.align||'auto',size:q.size||1,palette:q.palette||'template',swatch:q.swatch==null?null:q.swatch,showCover:q.showCover!=null?q.showCover:false,showSource:q.showSource!==false,brand:q.brand!==false,title:q.title||(b?dt(b):''),author:q.author||(b?da(b):''),where:q.where||'',b:b,bookId:b?b.id:(q.bookId||''),go:q.go||null,id:q.id||''};
+  var h='<div class="qs" dir="'+(LANG==='ar'?'rtl':'ltr')+'"><h2>'+T('أستوديو الاقتباسات','Quote Studio')+'</h2><div class="qsb"><div class="qsp"><canvas id="qsC" width="1080" height="1350" aria-label="'+T('معاينة','Preview')+'"></canvas></div><div class="qsc">'
+   +'<label class="qsl">'+T('النص','Text')+'<textarea id="qsT" rows="4" dir="auto">'+esc(o.text)+'</textarea></label>'
+   +'<div class="qsl">'+T('القالب','Template')+'<div class="qsg" id="qsTp">'+TP.map(function(t){return '<button class="qsch" data-t="'+t.id+'" aria-pressed="false">'+esc(nm(t.n))+'</button>'}).join('')+'</div></div>'
+   +'<div class="qsl">'+T('المقاس','Size')+'<div class="qsg" id="qsFm"><button class="qsch" data-f="portrait">'+T('طولي ١٣٥٠×١٠٨٠','Portrait 1080×1350')+'</button><button class="qsch" data-f="square">'+T('مربع ١٠٨٠×١٠٨٠','Square 1080×1080')+'</button></div></div>'
+   +'<div class="qsl">'+T('الخط','Font')+'<div class="qsg" id="qsFt"><button class="qsch" data-ft="">'+T('حسب القالب','By template')+'</button>'+Object.keys(FN).map(function(k){return '<button class="qsch" data-ft="'+k+'">'+esc(nm(FN[k].n))+'</button>'}).join('')+'</div></div>'
+   +'<div class="qsl">'+T('المحاذاة','Alignment')+'<div class="qsg" id="qsAl"><button class="qsch" data-a="auto">'+T('تلقائي','Auto')+'</button><button class="qsch" data-a="start">'+T('بداية','Start')+'</button><button class="qsch" data-a="center">'+T('وسط','Center')+'</button><button class="qsch" data-a="end">'+T('نهاية','End')+'</button></div></div>'
+   +'<label class="qsl">'+T('حجم الخط','Text size')+'<input type="range" id="qsSz" min="0.6" max="1.5" step="0.05" value="'+o.size+'"></label>'
+   +'<div class="qsl">'+T('الألوان','Colors')+'<div class="qsg" id="qsPl"><button class="qsch" data-p="template">'+T('القالب','Template')+'</button><button class="qsch" data-p="app">'+T('سمة التطبيق','App theme')+'</button>'+SW.map(function(s,i){return '<button class="qsw" data-sw="'+i+'" aria-label="'+T('لون','Color')+' '+(i+1)+'" style="background:linear-gradient(135deg,'+s[0]+','+s[1]+')"></button>'}).join('')+'</div></div>'
+   +'<div class="qsl qsck"><label><input type="checkbox" id="qsSrc"> '+T('عنوان الكتاب والمؤلف','Title and author')+'</label><label><input type="checkbox" id="qsCov"'+(b&&b.cover?'':' disabled')+'> '+T('غلاف الكتاب','Book cover')+'</label><label><input type="checkbox" id="qsBr"> '+T('شعار Living Ideas','Living Ideas mark')+'</label></div>'
+   +'<div class="qsact"><button class="btn pri" id="qsShare">'+T('مشاركة','Share')+'</button><button class="btn" id="qsSave">'+T('حفظ الصورة','Save image')+'</button><button class="btn" id="qsKeep">'+T('حفظ التصميم','Keep design')+'</button>'+(o.bookId&&o.go?'<button class="btn" id="qsOpen">'+T('فتح في الكتاب','Open in book')+'</button>':'')+'<button class="btn" id="qsList">'+T('تصاميمي','My designs')+(qsSaved().length?' ('+AR(qsSaved().length)+')':'')+'</button></div></div></div></div>';
+  modal(h);var box=$('#box');box.classList.add('qsbox');
+  var cv=$('#qsC'),busy=0;
+  function paint(){var my=++QS.seq;qsRender(o).then(function(c){if(my!==QS.seq||!$('#qsC'))return;var x=cv.getContext('2d');cv.width=c.width;cv.height=c.height;x.drawImage(c,0,0);cv.dataset.ready='1';cv.dataset.tpl=o.template;cv.dataset.fmt=o.format}).catch(function(e){try{console.warn('li-qs',e&&e.message)}catch(z){}})}
+  function sync(){[['#qsTp','t',o.template],['#qsFm','f',o.format],['#qsFt','ft',o.font],['#qsAl','a',o.align]].forEach(function(r){$$(r[0]+' button').forEach(function(bt){var on=bt.dataset[r[1]]===r[2];bt.classList.toggle('on',on);bt.setAttribute('aria-pressed',on)})});
+    $$('#qsPl button').forEach(function(bt){var on=bt.dataset.p?bt.dataset.p===o.palette&&o.swatch==null:(o.swatch!=null&&+bt.dataset.sw===o.swatch);bt.classList.toggle('on',on)});
+    $('#qsSrc').checked=o.showSource;$('#qsCov').checked=!!o.showCover;$('#qsBr').checked=o.brand;cv.parentNode.className='qsp '+o.format}
+  function set(k,v){o[k]=v;sync();paint()}
+  $('#qsTp').onclick=function(e){var t=e.target.closest('[data-t]');if(t){o.swatch=null;o.palette='template';o.font='';set('template',t.dataset.t)}};
+  $('#qsFm').onclick=function(e){var t=e.target.closest('[data-f]');if(t)set('format',t.dataset.f)};
+  $('#qsFt').onclick=function(e){var t=e.target.closest('[data-ft]');if(t)set('font',t.dataset.ft)};
+  $('#qsAl').onclick=function(e){var t=e.target.closest('[data-a]');if(t)set('align',t.dataset.a)};
+  $('#qsPl').onclick=function(e){var t=e.target.closest('button');if(!t)return;if(t.dataset.p){o.swatch=null;set('palette',t.dataset.p)}else{o.palette='template';set('swatch',+t.dataset.sw)}};
+  $('#qsSz').oninput=function(){o.size=+this.value;paint()};
+  var tt;$('#qsT').oninput=function(){o.text=this.value;clearTimeout(tt);tt=setTimeout(paint,120)};
+  $('#qsSrc').onchange=function(){set('showSource',this.checked)};$('#qsCov').onchange=function(){set('showCover',this.checked)};$('#qsBr').onchange=function(){set('brand',this.checked)};
+  function out(cb){var t=o.text.trim();if(!t)return toast(T('اكتب نصاً أولاً','Write some text first'));qsRender(o).then(function(c){c.toBlob(function(bl){if(!bl)return toast(T('تعذر إنشاء الصورة','Could not create the image'));cb(bl)},'image/png')}).catch(function(){toast(T('تعذر إنشاء الصورة','Could not create the image'))})}
+  function file(bl,share){var nmf='Living-Ideas-quote-'+o.template+'-'+o.format+'.png';if(share&&window.api.shareFile)window.api.shareFile(nmf,bl);else{var a=document.createElement('a');a.href=URL.createObjectURL(bl);a.download=nmf;document.body.appendChild(a);a.click();setTimeout(function(){URL.revokeObjectURL(a.href);a.remove()},3000);toast(T('تم حفظ الصورة','Image saved'))}}
+  $('#qsShare').onclick=function(){out(function(bl){file(bl,true)})};
+  $('#qsSave').onclick=function(){out(function(bl){file(bl,false)})};
+  $('#qsKeep').onclick=function(){var rec={id:o.id||('q'+Date.now().toString(36)+Math.random().toString(36).slice(2,5)),text:o.text.trim(),template:o.template,format:o.format,font:o.font,align:o.align,size:o.size,palette:o.palette,swatch:o.swatch,showCover:!!o.showCover,showSource:o.showSource,brand:o.brand,title:o.title,author:o.author,where:o.where,bookId:o.bookId,go:o.go,date:new Date().toISOString().slice(0,10)};var l=qsSaved().filter(function(z){return z.id!==rec.id});l.unshift(rec);o.id=rec.id;window.api.settings({liQuotes:l.slice(0,200)}).then(function(s){setState(s);toast(T('تم حفظ التصميم','Design kept'));var bt=$('#qsList');if(bt)bt.textContent=T('تصاميمي','My designs')+' ('+AR(qsSaved().length)+')'})};
+  var op=$('#qsOpen');if(op)op.onclick=function(){var id=o.bookId,go=o.go;closeModal();openBook(id,go)};
+  $('#qsList').onclick=quotesSavedDlg;
+  sync();paint();var ta=$('#qsT');if(ta&&window.matchMedia&&matchMedia('(hover:hover)').matches)ta.focus()}
+function quotesSavedDlg(){var l=qsSaved();var h='<div class="qs"><h2>'+T('تصاميمي','My designs')+'</h2>'+(l.length?'<div class="qsl2">'+l.map(function(z,i){return '<div class="qsr"><div class="qsq" dir="auto">'+esc(z.text.length>160?z.text.slice(0,160)+'…':z.text)+'</div><div class="qsm">'+esc([z.title,z.author].filter(Boolean).join(' · '))+'</div><div class="qsact"><button class="btn" data-qe="'+i+'">'+T('تحرير','Edit')+'</button>'+(z.bookId&&z.go?'<button class="btn" data-qo="'+i+'">'+T('فتح في الكتاب','Open in book')+'</button>':'')+'<button class="btn" data-qd="'+i+'">'+T('حذف','Delete')+'</button></div></div>'}).join('')+'</div>':'<p>'+T('لم تحفظ أي تصميم بعد.','No saved designs yet.')+'</p>')+'</div>';
+  modal(h);$('#box').classList.remove('qsbox');$('#box').onclick=function(e){var t=e.target.closest('button');if(!t)return;var i;if(t.dataset.qe!=null){quoteStudio(qsSaved()[+t.dataset.qe])}else if(t.dataset.qo!=null){var z=qsSaved()[+t.dataset.qo];closeModal();openBook(z.bookId,z.go)}else if(t.dataset.qd!=null){var k=qsSaved().filter(function(_,j){return j!==+t.dataset.qd});window.api.settings({liQuotes:k}).then(function(s){setState(s);quotesSavedDlg()})}}}
+window.__liStudio=function(q){quoteStudio(q)};
+// selection in the reader -> Quote Studio
+window.addEventListener('message',function(e){var d=e.data;if(!d||!d.liBook||d.type!=='quote')return;var f1=$('#frame'),f2=$('#pframe');var ok=(f1&&e.source===f1.contentWindow)||(f2&&e.source===f2.contentWindow);if(!ok)return;var b=cur||null;
+  quoteStudio({text:String(d.text||'').slice(0,1200),b:b,bookId:b?b.id:'',where:String(d.where||'').slice(0,80),go:b?{annot:{id:'qs',type:'sr',quote:String(d.quote||d.text||'').slice(0,200),prefix:String(d.prefix||'').slice(0,60),pct:+d.pct||0}}:null})});
 // ---------- global full-text search (engine: ftsearch.js; index lives in its own IndexedDB) ----------
 var ftF={q:'',book:'',author:'',lang:'',fmt:'',col:''},ftSt={state:'idle',total:0,done:0},ftT=null,ftSeq=0;
 function ftBooks(){return S.books.filter(function(b){return vis(b)&&(b.format==='html'||b.format==='epub')})}
@@ -420,7 +471,7 @@ function renderNotes(){
   var h='<div class="nbar"><div class="tabs">'+tabs.map(function(t){return '<button class="tab'+(f.t===t[0]?' on':'')+'" data-nt="'+t[0]+'">'+t[1]+'</button>'}).join('')+'</div><select id="nb" style="height:30px;border-radius:9px;border:1px solid var(--line);background:var(--card);padding:0 8px"><option value="">كل الكتب</option>'+bs.map(function(b){return '<option value="'+b.id+'"'+(f.b===b.id?' selected':'')+'>'+esc(dt(b))+'</option>'}).join('')+'</select><button class="btn" id="expAll" style="margin-inline-start:auto">تصدير الكل (Markdown)</button></div>';
   if(!L.length)h+='<div class="empty" style="display:block"><h2>لا توجد ملاحظات بعد</h2><p>ظلّل نصاً أو اكتب ملاحظة أثناء القراءة، وستجدها هنا مجمّعة من كل كتبك.</p></div>';
   var last=null;L.forEach(function(x,i){if(last!==x.b.id){last=x.b.id;h+='<div class="nh">'+cover(x.b)+'<span>'+esc(dt(x.b))+'</span></div>'}
-    h+='<div class="nt" data-ni="'+all.indexOf(x)+'"><div class="ty"><span>'+x.type+'</span>'+(x.where?'<span>· '+esc(x.where)+'</span>':'')+(x.date?'<span>· '+esc(x.date)+'</span>':'')+(x.ro?'':'<button class="x" data-nd="'+all.indexOf(x)+'" title="حذف">✕</button>')+'</div>'+(x.text?'<q>'+esc(x.text.length>420?x.text.slice(0,420)+'…':x.text)+'</q>':'')+(x.note?'<p>'+esc(x.note)+'</p>':'')+'</div>'});
+    h+='<div class="nt" data-ni="'+all.indexOf(x)+'"><div class="ty"><span>'+x.type+'</span>'+(x.where?'<span>· '+esc(x.where)+'</span>':'')+(x.date?'<span>· '+esc(x.date)+'</span>':'')+(x.text?'<button class="x qb" data-nq="'+all.indexOf(x)+'" title="'+T('تصميم اقتباس','Design a quote')+'" aria-label="'+T('تصميم اقتباس','Design a quote')+'">❝</button>':'')+(x.ro?'':'<button class="x" data-nd="'+all.indexOf(x)+'" title="حذف">✕</button>')+'</div>'+(x.text?'<q>'+esc(x.text.length>420?x.text.slice(0,420)+'…':x.text)+'</q>':'')+(x.note?'<p>'+esc(x.note)+'</p>':'')+'</div>'});
   $('#notes').innerHTML=h;window.__notesAll=all}
 
 // ---------- i18n ----------
@@ -834,7 +885,7 @@ function saveSet(L){try{localStorage.setItem('li-saved',JSON.stringify(L))}catch
 function isSaved(k){return savedList().some(function(x){return x.key===k})}
 function toggleSave(it){var L=savedList(),i=-1;L.forEach(function(x,n){if(x.key===it.key)i=n});
   if(i>=0)L.splice(i,1);else L.push({key:it.key,text:it.text,orig:it.orig,line:it.line});saveSet(L);return i<0}
-function shareThought(it){shareQuote({key:it.key,text:it.text,b:it.b||null,title:it.title,author:it.author})}
+function shareThought(it){if(window.LiQuote)quoteStudio({text:it.text,b:it.b||null,title:it.title,author:it.author,where:it.line||''});else shareQuote({key:it.key,text:it.text,b:it.b||null,title:it.title,author:it.author})}
 function removeThought(it){if(it.kind==='mine'){setMyQ(myQ().filter(function(m){return m.id!==it.key}))}else{var h=hidQ();h.push(it.key);setHidQ(h)}}
 var BOT='<svg class="bot" viewBox="0 0 100 100" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M18 90C34 62 50 40 82 12"/><path d="M30 70c-10-1-16-7-17-15 9 0 16 5 17 15zM40 56c-9-2-13-9-13-17 8 1 14 7 13 17zM52 42c-8-3-11-10-10-18 8 2 12 9 10 18zM40 74c8-5 17-3 22 3-8 5-17 3-22-3zM52 58c7-5 16-4 21 2-7 5-16 4-21-2zM64 44c7-5 15-4 20 1-6 5-14 5-20-1z"/></svg>';
 var SI={cam:'<path d="M4 8.5A1.5 1.5 0 015.5 7h2.2l1.2-2h6.2l1.2 2h2.2A1.5 1.5 0 0120 8.5v9a1.5 1.5 0 01-1.5 1.5h-13A1.5 1.5 0 014 17.5z"/><circle cx="12" cy="13" r="3.4"/><path d="M17 10.2h.01"/>',next:'<path d="M20 12a8 8 0 11-2.6-5.9M20 4v5h-5"/>',plus:'<path d="M12 5v14M5 12h14"/>',trash:'<path d="M5 7h14M10 4h4M7 7l1 13h8l1-13M10 11v6M14 11v6"/>',srch:'<circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5 5"/>',grid:'<rect x="4" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5"/>',list:'<path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1"/><circle cx="4.5" cy="12" r="1"/><circle cx="4.5" cy="18" r="1"/>',mark:'<path d="M6 3.5h12v17l-6-4.2-6 4.2z"/>',share:'<circle cx="6" cy="12" r="2.4"/><circle cx="18" cy="6" r="2.4"/><circle cx="18" cy="18" r="2.4"/><path d="M8.2 10.8l7.6-3.6M8.2 13.2l7.6 3.6"/>'};
@@ -1187,6 +1238,7 @@ document.addEventListener('click',function(e){
   var o=e.target.closest('[data-open]');if(o){openBook(o.dataset.open);return}
   var nt=e.target.closest('[data-nt]');if(nt){curNotesFilter.t=nt.dataset.nt;renderNotes();return}
   var nd=e.target.closest('[data-nd]');if(nd){e.stopPropagation();var x=window.__notesAll[+nd.dataset.nd],b=x.b;window.api.annots(b.id,(b.annots||[]).filter(function(a){return a.id!==x.aid})).then(setState);return}
+  var nq=e.target.closest('[data-nq]');if(nq){e.stopPropagation();var z=window.__notesAll[+nq.dataset.nq];quoteStudio({text:z.text,b:z.b,bookId:z.b.id,where:z.where,go:z.go&&(z.go.annot||z.go.section||z.go.hlId)?z.go:null});return}
   var ni=e.target.closest('[data-ni]');if(ni){var y=window.__notesAll[+ni.dataset.ni];openBook(y.b.id,y.go);return}
   if(e.target.id==='expAll'){window.api.exportAllNotes();return}
   var t=e.target.closest('.tile,.lrow,.hero[data-id]');if(t){openBook(t.dataset.id);return}

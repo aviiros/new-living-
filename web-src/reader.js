@@ -59,11 +59,12 @@
     if (TPL || (e && e.target && e.target.closest && e.target.closest('.li-ui'))) return;
     setTimeout(function () {
       var sp = selPos(); hideBar(); if (!sp) return;
-      var trOn = !!window.__LI_TR, tools = '<button data-cp="1" style="' + btn + '">'+X('نسخ','Copy')+'</button><button data-sp="1" style="' + btn + '">'+X('استماع','Listen')+'</button>';
+      var trOn = !!window.__LI_TR, tools = '<button data-cp="1" style="' + btn + '">'+X('نسخ','Copy')+'</button><button data-sp="1" style="' + btn + '">'+X('استماع','Listen')+'</button><button data-qs="1" style="' + btn + '">'+X('اقتباس','Quote')+'</button>';
       bar = ui(trOn ? tools : dots() + '<button data-u="1" style="' + btn + ';text-decoration:underline;text-decoration-color:#C3714C;text-decoration-thickness:2px">'+X('تسطير','Underline')+'</button><button data-n="1" style="' + btn + '">'+X('ملاحظة','Note')+'</button>' + tools); place(bar, sp.rect);
       bar.onmousedown = function (ev) { ev.preventDefault(); };
       bar.onclick = function (ev) { var t = ev.target.closest('button'); if (!t) return; var s2 = selPos() || sp;
         if (t.dataset.c) { createAnnot(s2, 'hl', t.dataset.c); hideBar(); } else if (t.dataset.u) { createAnnot(s2, 'ul', 'b'); hideBar(); } else if (t.dataset.cp) { var tx = s2.idx.text.slice(s2.s, s2.e), okc = false; try { document.execCommand('copy'); okc = true; } catch (x) {} if (!okc) { try { navigator.clipboard.writeText(tx); } catch (x) {} } hideBar(); }
+        else if (t.dataset.qs) { var qt = s2.idx.text.slice(s2.s, s2.e); try { P({ type: 'quote', text: qt, quote: qt.slice(0, 120), prefix: s2.idx.text.slice(Math.max(0, s2.s - 24), s2.s), pct: Math.round(pct() * 10) / 10 }); } catch (x) {} hideBar(); }
         else if (t.dataset.sp) { var NN = window.LiNative || (parent && parent.LiNative), tx2 = s2.idx.text.slice(s2.s, s2.e), st = window.__liTrAPI && window.__liTrAPI.state; if (NN && NN.speak) { var lg = /[\u0600-\u06FF]/.test(tx2) ? 'ar' : ((st && st.tgt) || document.documentElement.lang || 'en'); try { NN.stop(); NN.speak('sel' + Date.now(), tx2, lg, '', 1, 1); } catch (x) {} } hideBar(); }
         else if (t.dataset.n) { var a = createAnnot(s2, 'hl', 'y'); hideBar(); editNote(a); } };
     }, 10);
