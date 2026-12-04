@@ -260,3 +260,21 @@ html[dir=rtl] .b-bmk .bmgo{direction:rtl}
 .qsl2{max-height:60vh;overflow:auto}
 .nt .x.qb{margin-inline-end:6px}
 @media(max-width:700px){.qsb{grid-template-columns:1fr}.qsp{position:static;max-width:300px;margin-inline:auto}}
+
+/* ---- Cover Studio ---- */
+.cs details{border-top:1px solid var(--line);padding:6px 0}.cs summary{cursor:pointer;font-weight:600;padding:6px 0;list-style-position:inside}
+.csp{align-self:start}.cmps{display:flex;gap:8px;justify-content:center}
+.cmpw{position:relative;flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;gap:4px}
+.cmpw canvas,.cmpw img{display:block;width:100%;aspect-ratio:2/3;object-fit:cover;border-radius:6px;box-shadow:0 6px 18px rgba(0,0,0,.22);background:#fff}
+.cmpw small{font-size:.72rem;color:var(--mute)}
+.cmpn{position:absolute;inset:0 0 18px;display:flex;align-items:center;justify-content:center;text-align:center;padding:10px;font-size:.8rem;color:var(--mute);background:var(--card);border-radius:6px;border:1px dashed var(--line)}.cmpn[hidden]{display:none}
+.cmps.m-gen .cmpo{display:none}.cmps.m-orig .cmpw:first-child{display:none}
+.csmode{justify-content:center;margin-top:8px}.csinfo{font-size:.75rem;color:var(--mute);margin-top:6px;text-align:center}
+.csst{display:grid;grid-template-columns:repeat(auto-fill,minmax(88px,1fr));gap:8px}
+.csth{display:flex;flex-direction:column;align-items:center;gap:3px;border:1px solid var(--line);background:var(--card);color:var(--text);border-radius:10px;padding:5px;cursor:pointer;font:inherit;font-size:.7rem}
+.csth canvas{width:100%;aspect-ratio:2/3;border-radius:4px;background:var(--card)}.csth.on{border-color:var(--acc);box-shadow:0 0 0 2px var(--acc) inset}
+.csp1{font-size:.9rem;line-height:1.6}.cso{display:flex;gap:10px;flex-wrap:wrap;justify-content:center;margin:10px 0}.cso figure{margin:0;width:118px;text-align:center;position:relative}
+.cso img,.csc canvas{display:block;width:100%;aspect-ratio:2/3;object-fit:cover;border-radius:6px;box-shadow:0 4px 12px rgba(0,0,0,.2);background:#fff}
+.csc{border:2px solid transparent;border-radius:8px;padding:0;background:none;cursor:pointer;width:100%}.csc:hover,.csc:focus-visible{border-color:var(--acc)}
+.cso figcaption{font-size:.72rem;color:var(--mute);margin-top:3px}
+@media(max-width:700px){.csp{position:static;max-width:340px;margin-inline:auto}}
