@@ -18,6 +18,8 @@ contextBridge.exposeInMainWorld('liDesk', {
   ocrPrep: () => ipcRenderer.invoke('ai:ocr:prep'),
   ocrPage: (img, lang) => ipcRenderer.invoke('ai:ocr:page', img, lang),
   awake: (on) => ipcRenderer.send('app:awake', !!on),
+  audioPlaying: (on) => ipcRenderer.send('app:audio', !!on),
+  onAudioCmd: (fn) => { ipcRenderer.on('app:audiocmd', (_e, c) => { try { fn(c); } catch (e) {} }); },
   aiDiag: (acc) => ipcRenderer.invoke('ai:diag', !!acc),
   ocrLines: (img, lang) => ipcRenderer.invoke('ai:ocr:lines', img, lang),
   ocrStop: () => ipcRenderer.invoke('ai:ocr:stop'),

@@ -9,7 +9,7 @@ app.setAppUserModelId('com.livingideas.library');
 protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true } }]);
 if (!app.requestSingleInstanceLock()) { app.quit(); }
 
-let win = null, tray = null, quitting = false;
+let win = null, tray = null, quitting = false, audioOn = false;
 function showWin() { if (!win) return; if (win.isMinimized()) win.restore(); win.show(); win.focus(); }
 
 function createWindow() {
@@ -21,13 +21,13 @@ function createWindow() {
   win.loadURL('app://local/index.html');
   win.webContents.setWindowOpenHandler(({ url: u }) => { if (/^(https?:|mailto:)/i.test(u)) shell.openExternal(u); return { action: 'deny' }; });
   win.webContents.on('will-navigate', (e, u) => { if (!u.startsWith('app://')) { e.preventDefault(); if (/^https?:/i.test(u)) shell.openExternal(u); } });
-  win.on('close', (e) => { if (!quitting && timers.size) { e.preventDefault(); win.hide(); ensureTray(); } });
+  win.on('close', (e) => { if (!quitting && (timers.size || audioOn)) { e.preventDefault(); win.hide(); ensureTray(); } });
   win.on('closed', () => { win = null; });
 }
 
 app.on('second-instance', showWin);
 app.on('before-quit', () => { quitting = true; });
-app.on('window-all-closed', () => { if (!timers.size || quitting) app.quit(); });
+app.on('window-all-closed', () => { if ((!timers.size && !audioOn) || quitting) app.quit(); });
 
 // true only when `f` is `root` itself or really inside it (compares whole path parts, case-insensitive on Windows)
 function inside(root, f) { const r = path.relative(path.resolve(root), path.resolve(f)); return r === '' || (!r.startsWith('..' + path.sep) && r !== '..' && !path.isAbsolute(r)); }
@@ -50,6 +50,8 @@ ipcMain.handle('win:fs', () => { if (win) win.setFullScreen(!win.isFullScreen())
 // reading aloud must go on when the screen turns off: stop the system from suspending the app while a voice is speaking
 let awakeId = -1;
 ipcMain.on('app:awake', (_e, on) => { try { if (on && awakeId < 0) awakeId = powerSaveBlocker.start('prevent-app-suspension'); else if (!on && awakeId >= 0) { powerSaveBlocker.stop(awakeId); awakeId = -1; } } catch (e) {} });
+// audiobook playing: closing the window hides it to the tray and the audio keeps going (explicit Quit from the tray stops everything)
+ipcMain.on('app:audio', (_e, on) => { audioOn = !!on; if (tray) tray.setToolTip(audioOn ? 'Living Ideas — ▶' : 'Living Ideas'); });
 ipcMain.on('open-url', (_e, u) => { if (/^(https?:|mailto:)/i.test(String(u))) shell.openExternal(String(u)); });
 
 // ---------- notifications (daily quote, reading reminder, goal reached) ----------
@@ -59,7 +61,7 @@ function ensureTray() {
   try {
     tray = new Tray(nativeImage.createFromPath(ICON).resize({ width: 16, height: 16 }));
     tray.setToolTip('Living Ideas');
-    tray.setContextMenu(Menu.buildFromTemplate([{ label: 'Open · فتح', click: showWin }, { label: 'Quit · خروج', click: () => { quitting = true; app.quit(); } }]));
+    tray.setContextMenu(Menu.buildFromTemplate([{ label: 'Open · فتح', click: showWin }, { label: 'Play / Pause · تشغيل / إيقاف', click: () => { try { if (win) win.webContents.send('app:audiocmd', 'toggle'); } catch (e) {} } }, { label: 'Quit · خروج', click: () => { quitting = true; app.quit(); } }]));
     tray.on('click', showWin);
   } catch (e) {}
 }

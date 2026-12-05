@@ -75,7 +75,7 @@ public class AudioSessionService extends Service {
   private void state() {
     if (session == null) return;
     try {
-      long acts = PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE | PlaybackState.ACTION_PLAY_PAUSE | PlaybackState.ACTION_FAST_FORWARD | PlaybackState.ACTION_REWIND | PlaybackState.ACTION_SEEK_TO | PlaybackState.ACTION_STOP;
+      long acts = PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE | PlaybackState.ACTION_PLAY_PAUSE | PlaybackState.ACTION_FAST_FORWARD | PlaybackState.ACTION_REWIND | PlaybackState.ACTION_SEEK_TO | PlaybackState.ACTION_STOP | PlaybackState.ACTION_SKIP_TO_NEXT | PlaybackState.ACTION_SKIP_TO_PREVIOUS;
       session.setPlaybackState(new PlaybackState.Builder().setActions(acts).setState(playing ? PlaybackState.STATE_PLAYING : PlaybackState.STATE_PAUSED, pos * 1000L, playing ? 1f : 0f).build());
       MediaMetadata.Builder m = new MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE, title.length() > 0 ? title : "Living Ideas").putString(MediaMetadata.METADATA_KEY_ARTIST, "Living Ideas");
       if (dur > 0) m.putLong(MediaMetadata.METADATA_KEY_DURATION, dur * 1000L);
@@ -105,6 +105,8 @@ public class AudioSessionService extends Service {
         @Override public void onFastForward() { send("fwd", 30); }
         @Override public void onRewind() { send("back", 15); }
         @Override public void onSeekTo(long p) { send("seek", p / 1000.0); }
+        @Override public void onSkipToNext() { send("next", 0); }
+        @Override public void onSkipToPrevious() { send("prev", 0); }
         @Override public void onStop() { send("pause", 0); stopForeground(true); stopSelf(); }
       });
       session.setActive(true);
